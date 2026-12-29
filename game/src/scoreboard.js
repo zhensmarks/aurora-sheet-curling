@@ -1,0 +1,125 @@
+// DOM HUD: scoreboard table, hammer badge, stones-remaining pips,
+// weight meter, curl notches, feedback line, and banners.
+
+import { MATCH, TEAMS } from './config.js';
+import {
+  totalScore, currentThrower, stonesRemaining, teamName,
+} from './game-state.js';
+
+export function collectHud() {
+  const byId = (id) => document.getElementById(id);
+  return {
+    endLabel: byId('end-label'),
+    hammerLabel: byId('hammer-label'),
+    turnLabel: byId('turn-label'),
+    banner: byId('banner'),
+    powerFill: byId('power-fill'),
+    powerNeedle: byId('power-needle'),
+    powerReadout: byId('power-readout'),
+    spinReadout: byId('spin-readout'),
+    spinNotches: byId('spin-notches'),
+    feedback: byId('feedback'),
+    hint: byId('hint'),
+    shotCall: byId('shot-call'),
+    soundButton: byId('sound-button'),
+    rows: { amber: byId('row-amber'), aurora: byId('row-aurora') },
+    pips: { amber: byId('pips-amber'), aurora: byId('pips-aurora') },
+    notchEls: [],
+  };
+}
+
+export function buildHud(hud) {
+  for (let i = 0; i < 11; i++) {
+    const notch = document.createElement('span');
+    notch.className = 'spin-notch' + (i === 5 ? ' center' : '');
+    hud.spinNotches.appendChild(notch);
+    hud.notchEls.push(notch);
+  }
+  for (const team of ['amber', 'aurora']) {
+    for (let i = 0; i < MATCH.stonesPerEnd; i++) {
+      const pip = document.createElement('span');
+      pip.className = `pip ${team}-pip`;
+      hud.pips[team].appendChild(pip);
+    }
+  }
+}
+
+function spinDescription(spin) {
+  if (Math.abs(spin) < 0.1) return 'straight';
+  const amount = Math.abs(spin) < 0.45 ? 'gentle' : Math.abs(spin) < 0.8 ? 'firm' : 'full';
+  return `${amount} curl ${spin > 0 ? 'down' : 'up'}`;
+}
+
+function powerDescription(game) {
+  if (game.banner) return 'end complete';
+  if (game.phase === 'sliding') return game.sweeping ? 'sweeping!' : 'stone running';
+  if (game.phase !== 'charging' && game.phase !== 'ai-aim' && game.phase !== 'shot') {
+    return 'hold to charge';
+  }
+  const power = Math.round(game.power);
+  const zone = power < 36 ? 'soft' : power < 46 ? 'guard weight'
+    : power < 58 ? 'draw weight' : power < 62 ? 'firm'
+      : power < 84 ? 'takeout weight' : 'heavy!';
+  return `${power} · ${zone}`;
+}
+
+export function updateHud(hud, game) {
+  const extra = game.end > MATCH.ends;
+  hud.endLabel.textContent = extra
+    ? `Extra end ${game.end}` : `End ${game.end} / ${MATCH.ends}`;
+  hud.hammerLabel.textContent = `Hammer: ${teamName(game.hammer)}`;
+
+  const thrower = currentThrower(game);
+  hud.turnLabel.textContent = game.phase === 'over'
+    ? 'Match complete'
+    : thrower ? `${teamName(thrower)} to throw` : 'End complete';
+
+  for (const team of ['amber', 'aurora']) {
+    const row = hud.rows[team];
+    const cells = row.querySelectorAll('.end-cell');
+    cells.forEach((cell, i) => {
+      cell.textContent = i < game.scores[team].length
+        ? String(game.scores[team][i]) : '–';
+    });
+    row.querySelector('.total-cell').textContent = String(totalScore(game, team));
+    row.querySelector('.hammer-badge')
+      .classList.toggle('hidden', game.hammer !== team);
+    row.classList.toggle('active-turn', thrower === team);
+    const remaining = stonesRemaining(game, team);
+    [...hud.pips[team].children].forEach((pip, i) => {
+      pip.classList.toggle('spent', i >= remaining);
+    });
+  }
+
+  hud.powerFill.style.width = `${game.power}%`;
+  hud.powerNeedle.style.left = `calc(${game.power}% - 1px)`;
+  hud.powerReadout.textContent = powerDescription(game);
+
+  hud.spinReadout.textContent = spinDescription(game.spin);
+  const lit = Math.round(game.spin * 5);
+  hud.notchEls.forEach((notch, i) => {
+    const offset = i - 5;
+    notch.classList.toggle('lit-up', offset < 0 && offset >= lit);
+    notch.classList.toggle('lit-down', offset > 0 && offset <= lit);
+  });
+
+  hud.feedback.textContent = game.feedback;
+  hud.hint.textContent = game.hint;
+  hud.shotCall.textContent = game.shotCall;
+  hud.soundButton.textContent = game.muted ? 'Sound: Off' : 'Sound: On';
+
+  if (game.banner) {
+    hud.banner.innerHTML = '';
+    hud.banner.appendChild(document.createTextNode(game.banner.title));
+    if (game.banner.sub) {
+      const small = document.createElement('small');
+      small.textContent = game.banner.sub;
+      hud.banner.appendChild(small);
+    }
+    hud.banner.classList.remove('hidden');
+  } else {
+    hud.banner.classList.add('hidden');
+  }
+}
+
+export { TEAMS };

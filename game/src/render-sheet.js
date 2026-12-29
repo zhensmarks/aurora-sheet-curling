@@ -1,0 +1,412 @@
+// The rink itself: aurora-night backdrop, wooden boards, procedural
+// pebbled ice, painted lines and house, and glossy swept-ice trails.
+
+import { SHEET, mulberry32, clamp } from './config.js';
+
+// World rectangle that must fit on canvas, including boards and a
+// margin of night sky above and below the sheet.
+const WORLD = { minX: -1.1, maxX: 31.1, minY: -7.4, maxY: 7.4 };
+
+export function computeView(width, height) {
+  const scale = Math.min(
+    width / (WORLD.maxX - WORLD.minX),
+    height / (WORLD.maxY - WORLD.minY));
+  return {
+    width, height, scale,
+    originX: (width - (WORLD.maxX - WORLD.minX) * scale) / 2 - WORLD.minX * scale,
+    originY: (height - (WORLD.maxY - WORLD.minY) * scale) / 2 - WORLD.minY * scale,
+  };
+}
+
+export function worldToScreen(view, x, y) {
+  return { x: view.originX + x * view.scale, y: view.originY + y * view.scale };
+}
+
+export function screenToWorld(view, px, py) {
+  return { x: (px - view.originX) / view.scale, y: (py - view.originY) / view.scale };
+}
+
+// ---- procedural ice texture, generated once and reused -------------
+let iceTexture = null;
+
+function buildIceTexture() {
+  const w = 1560;
+  const h = 560;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  const rng = mulberry32(20261229);
+
+  const base = ctx.createLinearGradient(0, 0, w, 0);
+  base.addColorStop(0, '#cfe8ee');
+  base.addColorStop(0.45, '#e6f3f6');
+  base.addColorStop(0.8, '#d9edf2');
+  base.addColorStop(1, '#c8e2ec');
+  ctx.fillStyle = base;
+  ctx.fillRect(0, 0, w, h);
+
+  // Broad tonal patches, like flooded layers frozen at different hours.
+  for (let i = 0; i < 46; i++) {
+    const x = rng() * w;
+    const y = rng() * h;
+    const r = 60 + rng() * 230;
+    const grad = ctx.createRadialGradient(x, y, 0, x, y, r);
+    const tint = rng() < 0.5 ? 'rgba(148, 205, 225, 0.13)' : 'rgba(255,255,255,0.14)';
+    grad.addColorStop(0, tint);
+    grad.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Pebble: thousands of tiny frozen droplets that give curling ice grip.
+  for (let i = 0; i < 9000; i++) {
+    const x = rng() * w;
+    const y = rng() * h;
+    const r = 0.6 + rng() * 1.5;
+    ctx.fillStyle = rng() < 0.55
+      ? 'rgba(255,255,255,0.35)' : 'rgba(120, 170, 195, 0.28)';
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Skate scratches and old stone tracks, mostly along the sheet.
+  for (let i = 0; i < 210; i++) {
+    const x = rng() * w;
+    const y = rng() * h;
+    const len = 24 + rng() * 180;
+    const drift = (rng() - 0.5) * 26;
+    ctx.strokeStyle = rng() < 0.6
+      ? 'rgba(255,255,255,0.20)' : 'rgba(105, 155, 180, 0.16)';
+    ctx.lineWidth = 0.8 + rng() * 1.1;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.quadraticCurveTo(x + len / 2, y + drift / 2, x + len, y + drift);
+    ctx.stroke();
+  }
+  return canvas;
+}
+
+// ---- backdrop: night sky, aurora ribbons, stars, snow sparkle ------
+function drawBackdrop(ctx, view, time) {
+  const { width, height } = view;
+  const sky = ctx.createLinearGradient(0, 0, 0, height);
+  sky.addColorStop(0, '#04101e');
+  sky.addColorStop(0.32, '#07263a');
+  sky.addColorStop(0.62, '#0a3049');
+  sky.addColorStop(1, '#04121f');
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, width, height);
+
+  // Stars, twinkling gently, kept clear of the sheet band.
+  const rng = mulberry32(777);
+  for (let i = 0; i < 150; i++) {
+    const x = rng() * width;
+    const y = rng() * height;
+    const twinkle = 0.35 + 0.65 * Math.abs(Math.sin(time * 0.7 + i * 1.7));
+    ctx.fillStyle = `rgba(220, 245, 255, ${0.5 * twinkle})`;
+    ctx.fillRect(x, y, rng() < 0.12 ? 2 : 1.2, 1.2);
+  }
+
+  drawAuroraRibbon(ctx, view, time, 0.10, '#2dd4bf', 0.30, 1.0);
+  drawAuroraRibbon(ctx, view, time * 0.8 + 40, 0.16, '#818cf8', 0.20, 0.7);
+  drawAuroraRibbon(ctx, view, time * 0.6 + 90, 0.92, '#2dd4bf', 0.13, -0.8);
+
+  // Warm floodlight pools at both ends of the rink.
+  for (const fx of [0.06, 0.94]) {
+    const glow = ctx.createRadialGradient(
+      width * fx, height * 0.5, 0, width * fx, height * 0.5, width * 0.34);
+    glow.addColorStop(0, 'rgba(255, 196, 110, 0.14)');
+    glow.addColorStop(1, 'rgba(255, 196, 110, 0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, width, height);
+  }
+}
+
+function drawAuroraRibbon(ctx, view, time, baseFrac, color, alpha, direction) {
+  const { width, height } = view;
+  const baseY = height * baseFrac;
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  for (let layer = 0; layer < 3; layer++) {
+    const thickness = (26 - layer * 7) * (height / 540);
+    ctx.beginPath();
+    for (let x = -20; x <= width + 20; x += 18) {
+      const wave =
+        Math.sin(x * 0.006 + time * 0.35 * direction + layer) * 20 +
+        Math.sin(x * 0.017 - time * 0.22 * direction) * 8;
+      const y = baseY + wave + layer * 9;
+      if (x === -20) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    for (let x = width + 20; x >= -20; x -= 18) {
+      const wave =
+        Math.sin(x * 0.006 + time * 0.35 * direction + layer) * 20 +
+        Math.sin(x * 0.017 - time * 0.22 * direction) * 8;
+      ctx.lineTo(x, baseY + wave + layer * 9 + thickness);
+    }
+    ctx.closePath();
+    const grad = ctx.createLinearGradient(0, baseY - 30, 0, baseY + thickness + 30);
+    grad.addColorStop(0, 'rgba(0,0,0,0)');
+    grad.addColorStop(0.45, color);
+    grad.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.globalAlpha = alpha * (1 - layer * 0.28);
+    ctx.fillStyle = grad;
+    ctx.fill();
+  }
+  ctx.restore();
+  ctx.globalAlpha = 1;
+}
+
+// ---- boards, ice, painted lines, house ------------------------------
+function sheetRect(view) {
+  const topLeft = worldToScreen(view, -0.55, -SHEET.halfWidth - 0.55);
+  const bottomRight = worldToScreen(view, SHEET.boardX + 0.35, SHEET.halfWidth + 0.55);
+  return {
+    x: topLeft.x, y: topLeft.y,
+    w: bottomRight.x - topLeft.x, h: bottomRight.y - topLeft.y,
+  };
+}
+
+function drawBoards(ctx, view) {
+  const rect = sheetRect(view);
+  const rng = mulberry32(4242);
+  ctx.save();
+  // Drop shadow onto the snow-dark surround.
+  ctx.fillStyle = 'rgba(0,0,0,0.45)';
+  roundRect(ctx, rect.x + 6, rect.y + 10, rect.w, rect.h, 16);
+  ctx.fill();
+  // Wooden boards with plank seams and grain.
+  const wood = ctx.createLinearGradient(0, rect.y, 0, rect.y + rect.h);
+  wood.addColorStop(0, '#7c4a26');
+  wood.addColorStop(0.5, '#96602f');
+  wood.addColorStop(1, '#6e3f20');
+  ctx.fillStyle = wood;
+  roundRect(ctx, rect.x, rect.y, rect.w, rect.h, 16);
+  ctx.fill();
+  ctx.clip();
+  ctx.strokeStyle = 'rgba(46, 24, 10, 0.35)';
+  ctx.lineWidth = 1.4;
+  const plank = rect.w / 26;
+  for (let i = 1; i < 26; i++) {
+    ctx.beginPath();
+    ctx.moveTo(rect.x + i * plank, rect.y);
+    ctx.lineTo(rect.x + i * plank, rect.y + rect.h);
+    ctx.stroke();
+  }
+  for (let i = 0; i < 160; i++) {
+    ctx.strokeStyle = `rgba(60, 34, 14, ${0.08 + rng() * 0.12})`;
+    ctx.lineWidth = 1;
+    const y = rect.y + rng() * rect.h;
+    const x = rect.x + rng() * rect.w;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + 20 + rng() * 70, y + (rng() - 0.5) * 3);
+    ctx.stroke();
+  }
+  // Snow dusting along the top board.
+  ctx.fillStyle = 'rgba(240, 250, 255, 0.5)';
+  for (let i = 0; i < 90; i++) {
+    const x = rect.x + rng() * rect.w;
+    ctx.beginPath();
+    ctx.arc(x, rect.y + 2 + rng() * 3, 1 + rng() * 2.6, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function roundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+function drawIceAndLines(ctx, view) {
+  if (!iceTexture) iceTexture = buildIceTexture();
+  const tl = worldToScreen(view, 0, -SHEET.halfWidth);
+  const br = worldToScreen(view, SHEET.boardX, SHEET.halfWidth);
+  ctx.save();
+  roundRect(ctx, tl.x, tl.y, br.x - tl.x, br.y - tl.y, 8);
+  ctx.clip();
+  ctx.drawImage(iceTexture, tl.x, tl.y, br.x - tl.x, br.y - tl.y);
+
+  const line = (x0, y0, x1, y1, color, widthWorld) => {
+    const a = worldToScreen(view, x0, y0);
+    const b = worldToScreen(view, x1, y1);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = Math.max(1, widthWorld * view.scale);
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(b.x, b.y);
+    ctx.stroke();
+  };
+
+  // House rings: aurora teal, white, ember red, white button.
+  const centre = worldToScreen(view, SHEET.houseX, SHEET.houseY);
+  const ringColors = ['#0e7490', '#f4fafc', '#d92b4a', '#f4fafc'];
+  SHEET.ringRadii.forEach((radius, i) => {
+    ctx.fillStyle = ringColors[i];
+    ctx.beginPath();
+    ctx.arc(centre.x, centre.y, radius * view.scale, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(8, 47, 73, 0.35)';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+  });
+  ctx.fillStyle = '#0e7490';
+  ctx.beginPath();
+  ctx.arc(centre.x, centre.y, 0.09 * view.scale, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Painted lines under the ice surface.
+  line(0, 0, SHEET.boardX, 0, 'rgba(14, 116, 144, 0.55)', 0.045);            // centre
+  line(SHEET.nearHogX, -SHEET.halfWidth, SHEET.nearHogX, SHEET.halfWidth,
+    'rgba(217, 43, 74, 0.75)', 0.11);                                        // near hog
+  line(SHEET.farHogX, -SHEET.halfWidth, SHEET.farHogX, SHEET.halfWidth,
+    'rgba(217, 43, 74, 0.9)', 0.13);                                         // far hog
+  line(SHEET.houseX, -SHEET.halfWidth, SHEET.houseX, SHEET.halfWidth,
+    'rgba(14, 116, 144, 0.5)', 0.045);                                       // tee
+  line(SHEET.backLineX, -SHEET.halfWidth, SHEET.backLineX, SHEET.halfWidth,
+    'rgba(14, 116, 144, 0.65)', 0.07);                                       // back
+  line(0, -SHEET.sideLine, SHEET.boardX, -SHEET.sideLine,
+    'rgba(14, 116, 144, 0.5)', 0.05);
+  line(0, SHEET.sideLine, SHEET.boardX, SHEET.sideLine,
+    'rgba(14, 116, 144, 0.5)', 0.05);
+
+  // Hacks: the footholds the thrower pushes from.
+  for (const hy of [-0.55, 0.55]) {
+    const hack = worldToScreen(view, SHEET.hackX, hy);
+    ctx.fillStyle = '#334155';
+    roundRect(ctx, hack.x - 0.42 * view.scale, hack.y - 0.11 * view.scale,
+      0.84 * view.scale, 0.22 * view.scale, 4);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.5)';
+    ctx.fillRect(hack.x - 0.42 * view.scale, hack.y - 0.11 * view.scale,
+      0.84 * view.scale, 2);
+  }
+
+  // Labels etched small along the boards side of the ice.
+  ctx.fillStyle = 'rgba(10, 60, 85, 0.72)';
+  ctx.font = `700 ${Math.max(10, view.scale * 0.42)}px "Segoe UI", Arial, sans-serif`;
+  ctx.textAlign = 'center';
+  const hogLabel = worldToScreen(view, SHEET.farHogX, -SHEET.halfWidth + 0.55);
+  ctx.fillText('HOG LINE', hogLabel.x, hogLabel.y);
+  const houseLabel = worldToScreen(view, SHEET.houseX, SHEET.halfWidth - 0.35);
+  ctx.fillText('THE HOUSE', houseLabel.x, houseLabel.y);
+
+  // Aurora reflections sheening across the ice surface.
+  ctx.save();
+  ctx.globalCompositeOperation = 'overlay';
+  for (const [offset, color] of [[0, 'rgba(45, 212, 191, 0.20)'],
+                                 [0.16, 'rgba(129, 140, 248, 0.16)'],
+                                 [0.34, 'rgba(45, 212, 191, 0.12)']]) {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    const yBase = tl.y + (br.y - tl.y) * (0.14 + offset);
+    ctx.moveTo(tl.x, yBase + 26);
+    for (let x = tl.x; x <= br.x; x += 36) {
+      ctx.lineTo(x, yBase + Math.sin(x * 0.008 + offset * 22) * 15);
+    }
+    for (let x = br.x; x >= tl.x; x -= 36) {
+      ctx.lineTo(x, yBase + 30 + Math.sin(x * 0.008 + offset * 22) * 15);
+    }
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+
+  // Club lettering painted under the ice at the delivery end, plus a
+  // faint house-rings crest at centre ice.
+  ctx.save();
+  ctx.fillStyle = 'rgba(10, 80, 105, 0.34)';
+  ctx.font = `800 ${Math.max(13, view.scale * 0.62)}px "Segoe UI", Arial, sans-serif`;
+  ctx.textAlign = 'left';
+  const clubText = worldToScreen(view, 1.1, SHEET.halfWidth - 0.75);
+  ctx.fillText('AURORA SHEET CURLING CLUB', clubText.x, clubText.y);
+  const crest = worldToScreen(view, 13.6, -3.1);
+  for (const [radius, color] of [[1.15, 'rgba(14,116,144,0.20)'],
+                                 [0.78, 'rgba(255,255,255,0.28)'],
+                                 [0.42, 'rgba(217,43,74,0.20)']]) {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(crest.x, crest.y, radius * view.scale, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+
+  // Distance haze toward the far end, then a soft vignette.
+  const haze = ctx.createLinearGradient(tl.x, 0, br.x, 0);
+  haze.addColorStop(0, 'rgba(180, 225, 240, 0)');
+  haze.addColorStop(1, 'rgba(160, 215, 235, 0.13)');
+  ctx.fillStyle = haze;
+  ctx.fillRect(tl.x, tl.y, br.x - tl.x, br.y - tl.y);
+  ctx.restore();
+}
+
+// Glossy swept trails: a wide sheen plus two bright brush lines.
+function drawTrails(ctx, view, game) {
+  for (const trail of game.trails) {
+    if (trail.points.length < 2) continue;
+    const alpha = clamp(trail.alpha, 0, 1);
+    for (const [offset, widthWorld, style] of [
+      [0, 0.85, `rgba(190, 242, 255, ${0.32 * alpha})`],
+      [-0.26, 0.15, `rgba(255, 255, 255, ${0.72 * alpha})`],
+      [0.26, 0.15, `rgba(255, 255, 255, ${0.72 * alpha})`],
+      [0, 0.1, `rgba(125, 211, 252, ${0.4 * alpha})`],
+    ]) {
+      ctx.strokeStyle = style;
+      ctx.lineWidth = Math.max(1, widthWorld * view.scale);
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      trail.points.forEach((point, i) => {
+        const p = worldToScreen(view, point.x, point.y + offset);
+        if (i === 0) ctx.moveTo(p.x, p.y);
+        else ctx.lineTo(p.x, p.y);
+      });
+      ctx.stroke();
+    }
+  }
+}
+
+function drawVignette(ctx, view) {
+  const grad = ctx.createRadialGradient(
+    view.width / 2, view.height / 2, view.height * 0.42,
+    view.width / 2, view.height / 2, view.width * 0.72);
+  grad.addColorStop(0, 'rgba(2, 10, 18, 0)');
+  grad.addColorStop(1, 'rgba(2, 10, 18, 0.42)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, view.width, view.height);
+}
+
+function drawCoverTitle(ctx, view) {
+  ctx.save();
+  ctx.textAlign = 'center';
+  ctx.shadowColor = 'rgba(45, 212, 191, 0.65)';
+  ctx.shadowBlur = 22;
+  ctx.fillStyle = '#f0fdfa';
+  ctx.font = `800 ${Math.round(view.height * 0.072)}px "Segoe UI", Arial, sans-serif`;
+  ctx.fillText('AURORA SHEET CURLING', view.width / 2, view.height * 0.115);
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = '#a5e8e2';
+  ctx.font = `600 ${Math.round(view.height * 0.03)}px "Segoe UI", Arial, sans-serif`;
+  ctx.fillText('draw · guard · takeout — four ends under the northern lights',
+    view.width / 2, view.height * 0.165);
+  ctx.restore();
+}
+
+export function renderSheet(ctx, view, game) {
+  drawBackdrop(ctx, view, game.time);
+  drawBoards(ctx, view);
+  drawIceAndLines(ctx, view);
+  drawTrails(ctx, view, game);
+  if (game.coverTitle) drawCoverTitle(ctx, view);
+  drawVignette(ctx, view);
+}

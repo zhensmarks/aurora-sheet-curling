@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aurora Sheet Curling</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <header id="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true"></div>
+      <div>
+        <h1>AURORA SHEET CURLING</h1>
+        <p>Four ends under the northern lights</p>
+      </div>
+    </div>
+    <div id="match-status" aria-live="polite">
+      <span id="end-label">End 1 / 4</span>
+      <span id="hammer-label">Hammer: Amber</span>
+      <span id="turn-label">Amber to throw</span>
+    </div>
+    <div class="top-actions">
+      <button id="help-button" type="button" title="Help (H)">? Help</button>
+      <button id="sound-button" type="button" title="Sound (M)">Sound: On</button>
+      <button id="restart-button" type="button" title="Restart match (R)">Restart</button>
+    </div>
+  </header>
+
+  <main id="layout">
+    <section id="stage-column">
+      <div id="stage-wrap">
+        <canvas id="game-canvas" width="960" height="540" aria-label="Curling sheet"></canvas>
+        <div id="banner" class="hidden" aria-live="polite"></div>
+        <div id="help-overlay" class="hidden" role="dialog" aria-label="How to play">
+          <h2>How to play</h2>
+          <p>You are <strong class="amber-text">Amber</strong>. The <strong class="teal-text">Aurora</strong> skip throws against you.
+             Four ends, six stones each per end, alternating throws. The hammer team throws last.</p>
+          <ul>
+            <li><b>Mouse</b> — aim. The dotted line predicts the curling path.</li>
+            <li><b>Hold mouse / Space, release</b> — charge the weight and throw.</li>
+            <li><b>A / D</b> or <b>Q / E</b> — set curl (spin). Stones curl more as they slow.</li>
+            <li><b>Arrow keys</b> — fine aim.</li>
+            <li><b>Hold mouse / Space while your stone slides</b> — sweep! Sweeping reduces
+                friction, straightens the line, and leaves a glossy trail. Move the mouse
+                to place the brush.</li>
+            <li><b>R</b> restart &nbsp; <b>M</b> mute &nbsp; <b>H</b> help</li>
+          </ul>
+          <p>Only the team closest to the button scores — one point per stone closer than
+             the opponent's best. A stone that stops before the far hog line without hitting
+             anything is hogged and removed. Stones through the house or off the side are out.
+             Simplified house rule: there is no free-guard zone, so guards can be taken out
+             at any time. The team that does not score gets the hammer next end; a blank end
+             keeps the hammer. Tied after four ends? One extra end decides it.</p>
+          <button id="help-close" type="button">Back to the ice</button>
+        </div>
+      </div>
+
+      <div id="control-bar">
+        <div id="power-block">
+          <div class="control-labels">
+            <span>WEIGHT</span><span id="power-readout">hold to charge</span>
+          </div>
+          <div id="power-meter" aria-label="Throw weight">
+            <div class="zone zone-guard"><span>GUARD</span></div>
+            <div class="zone zone-draw"><span>DRAW</span></div>
+            <div class="zone zone-hit"><span>TAKEOUT</span></div>
+            <div id="power-fill"></div>
+            <div id="power-needle"></div>
+          </div>
+          <div class="power-scale"><span>soft</span><span>house weight</span><span>heavy</span></div>
+        </div>
+        <div id="spin-block">
+          <div class="control-labels"><span>CURL</span><span id="spin-readout">straight</span></div>
+          <div id="spin-track">
+            <span class="spin-end">A &#8634;</span>
+            <div id="spin-notches"></div>
+            <span class="spin-end">&#8635; D</span>
+          </div>
+          <div class="power-scale"><span>curls up</span><span>straight</span><span>curls down</span></div>
+        </div>
+        <div id="feedback-block">
+          <div id="feedback">Welcome to the sheet.</div>
+          <div id="hint">Move the mouse to aim, hold to charge, release to throw.</div>
+        </div>
+      </div>
+    </section>
+
+    <aside id="side-panel">
+      <h2>SCOREBOARD</h2>
+      <table id="score-table">
+        <thead>
+          <tr><th>Team</th><th>1</th><th>2</th><th>3</th><th>4</th><th>Total</th></tr>
+        </thead>
+        <tbody>
+          <tr id="row-amber">
+            <td><span class="team-dot amber-dot"></span>Amber <span class="hammer-badge hidden">HAMMER</span></td>
+            <td class="end-cell">–</td><td class="end-cell">–</td>
+            <td class="end-cell">–</td><td class="end-cell">–</td>
+            <td class="total-cell">0</td>
+          </tr>
+          <tr id="row-aurora">
+            <td><span class="team-dot teal-dot"></span>Aurora <span class="hammer-badge hidden">HAMMER</span></td>
+            <td class="end-cell">–</td><td class="end-cell">–</td>
+            <td class="end-cell">–</td><td class="end-cell">–</td>
+            <td class="total-cell">0</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <div class="panel-section">
+        <h3>STONES REMAINING</h3>
+        <div class="stones-row"><span class="stones-name amber-text">Amber</span><span id="pips-amber" class="pips"></span></div>
+        <div class="stones-row"><span class="stones-name teal-text">Aurora</span><span id="pips-aurora" class="pips"></span></div>
+      </div>
+
+      <div class="panel-section">
+        <h3>SHOT CALL</h3>
+        <p id="shot-call">Draw to the button and take the hammer home.</p>
+      </div>
+
+      <div class="panel-section controls-summary">
+        <h3>CONTROLS</h3>
+        <p><b>Mouse</b> aim &nbsp; <b>Hold + release</b> throw</p>
+        <p><b>A / D</b> curl &nbsp; <b>Arrows</b> fine aim</p>
+        <p><b>Hold while sliding</b> sweep the stone</p>
+        <p><b>H</b> help &nbsp; <b>M</b> mute &nbsp; <b>R</b> restart</p>
+      </div>
+
+      <div class="panel-section legend">
+        <h3>READING THE SHEET</h3>
+        <p><span class="legend-swatch hog-swatch"></span> Far hog line — your stone must cross it</p>
+        <p><span class="legend-swatch house-swatch"></span> The house — closest to the button scores</p>
+        <p><span class="legend-swatch trail-swatch"></span> Glossy trail — freshly swept ice</p>
+      </div>
+    </aside>
+  </main>
+</div>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>

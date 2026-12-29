@@ -1,0 +1,149 @@
+// Match state and curling rules: ends, hammer, throw order, hog/out
+// removal, and end scoring. No rendering or DOM here.
+
+import { SHEET, MATCH, TEAMS, otherTeam } from './config.js';
+import { distanceToButton, isInHouse } from './physics.js';
+
+let nextStoneId = 1;
+
+export function makeStone(team, x, y) {
+  return {
+    id: nextStoneId++,
+    team, x, y,
+    vx: 0, vy: 0,
+    spin: 0,
+    rotation: (nextStoneId * 0.7) % (Math.PI * 2),
+    inPlay: true,
+    contact: false,   // has touched another stone this shot
+    thrown: false,    // is the stone delivered on the current shot
+    fade: 1,
+  };
+}
+
+export function createMatch() {
+  return {
+    phase: 'aim',           // aim | charging | sliding | ai-aim | banner | over | shot
+    end: 1,
+    hammer: 'aurora',       // Aurora holds the hammer, so Amber throws first
+    scores: { amber: [], aurora: [] },   // points per completed end
+    thrown: { amber: 0, aurora: 0 },     // stones delivered this end
+    stones: [],
+    activeStone: null,
+    aimAngle: 0,
+    spin: 0.6,
+    power: 0,
+    chargeDirection: 1,
+    sweeping: false,
+    brush: { x: 0, y: 0, side: 0 },
+    trails: [],             // glossy swept-ice trails { points, alpha, persistent }
+    particles: [],
+    feedback: 'Welcome to the sheet.',
+    hint: 'Move the mouse to aim, hold to charge, release to throw.',
+    shotCall: 'Draw to the button and take the hammer home.',
+    banner: null,           // { title, sub } while an end/match banner shows
+    bannerTimer: 0,
+    aiTimer: 0,
+    aiPlan: null,
+    removedThisShot: [],
+    shotKind: 'draw',
+    time: 0,
+    muted: false,
+    shotMode: null,         // screenshot scene name, or null in a real game
+    highlightScoring: false,
+    coverTitle: false,
+  };
+}
+
+export function totalScore(game, team) {
+  return game.scores[team].reduce((sum, n) => sum + n, 0);
+}
+
+// Non-hammer throws first each end; teams then alternate, so the hammer
+// team delivers the final stone.
+export function currentThrower(game) {
+  const delivered = game.thrown.amber + game.thrown.aurora;
+  if (delivered >= MATCH.stonesPerEnd * 2) return null;
+  return delivered % 2 === 0 ? otherTeam(game.hammer) : game.hammer;
+}
+
+export function stonesRemaining(game, team) {
+  return MATCH.stonesPerEnd - game.thrown[team];
+}
+
+export function endIsComplete(game) {
+  return currentThrower(game) === null;
+}
+
+export function resetEnd(game) {
+  game.stones = [];
+  game.thrown = { amber: 0, aurora: 0 };
+  game.activeStone = null;
+  game.trails = [];
+  game.highlightScoring = false;
+  game.removedThisShot = [];
+}
+
+// Stones in the house sorted by distance to the button, closest first.
+export function houseStones(game) {
+  return game.stones
+    .filter((s) => s.inPlay && isInHouse(s))
+    .sort((a, b) => distanceToButton(a) - distanceToButton(b));
+}
+
+// Only the closest team scores: one point for each of its stones that is
+// closer than the opponent's best. No stones in the house = blank end.
+export function scoreEnd(game) {
+  const inHouse = houseStones(game);
+  if (inHouse.length === 0) return { team: null, points: 0, scoring: [] };
+  const scoringTeam = inHouse[0].team;
+  const scoring = [];
+  for (const stone of inHouse) {
+    if (stone.team !== scoringTeam) break;
+    scoring.push(stone);
+  }
+  return { team: scoringTeam, points: scoring.length, scoring };
+}
+
+// Apply end scoring and decide the next hammer: the team that did not
+// score gets it; a blank end keeps the hammer where it is.
+export function applyEndScore(game) {
+  const result = scoreEnd(game);
+  game.scores.amber.push(result.team === 'amber' ? result.points : 0);
+  game.scores.aurora.push(result.team === 'aurora' ? result.points : 0);
+  if (result.team) game.hammer = otherTeam(result.team);
+  return result;
+}
+
+export function matchWinner(game) {
+  const amber = totalScore(game, 'amber');
+  const aurora = totalScore(game, 'aurora');
+  if (amber === aurora) return null;
+  return amber > aurora ? 'amber' : 'aurora';
+}
+
+// A stone is out when its centre crosses a side line or the back line.
+export function isOutOfPlay(stone) {
+  return Math.abs(stone.y) > SHEET.sideLine || stone.x > SHEET.backLineX;
+}
+
+// After everything stops: hogged stones (stopped short of the far hog
+// line without contact) and out stones are removed. Returns a list of
+// { stone, reason } for feedback text.
+export function resolveStoppedStones(game) {
+  const removed = [];
+  for (const stone of game.stones) {
+    if (!stone.inPlay) continue;
+    if (isOutOfPlay(stone)) {
+      stone.inPlay = false;
+      removed.push({ stone, reason: 'out' });
+    } else if (stone.thrown && !stone.contact && stone.x < SHEET.farHogX) {
+      stone.inPlay = false;
+      removed.push({ stone, reason: 'hogged' });
+    }
+  }
+  return removed;
+}
+
+export function teamName(team) {
+  return TEAMS[team].name;
+}
