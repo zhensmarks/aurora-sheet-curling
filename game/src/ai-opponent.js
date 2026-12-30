@@ -31,13 +31,14 @@ function lineBlocked(game, target) {
 
 // Build a throw that arrives at (targetX, targetY) with `arrivalSpeed`
 // left over (0 for a draw that stops there), aiming off for the curl.
-function throwAt(targetX, targetY, arrivalSpeed, spin) {
+function throwAt(targetX, targetY, arrivalSpeed, spin, env = null) {
   const dx = targetX - SHEET.releaseX;
   const travel = Math.hypot(dx, targetY);
+  const friction = env ? env.friction : PHYSICS.friction;
   const speed = Math.sqrt(arrivalSpeed * arrivalSpeed +
-    2 * PHYSICS.friction * travel);
+    2 * friction * travel);
   const power = speedToPower(speed);
-  const curl = expectedCurl(spin, power);
+  const curl = expectedCurl(spin, power, env);
   const aimY = targetY - curl * (dx / Math.max(1, SHEET.houseX - SHEET.releaseX));
   const angle = Math.atan2(aimY, dx);
   return { angle, power, spin };
@@ -60,7 +61,7 @@ export function planAiShot(game) {
       kind: 'takeout',
       label: 'Aurora calls the takeout.',
       sweep: false,
-      ...throwAt(shotStone.x, shotStone.y, 3.4, spin),
+      ...throwAt(shotStone.x, shotStone.y, 3.4, spin, game.ice),
     };
   } else if (aiCounting && !lastStone && Math.random() < 0.65) {
     // Guard the counting stone: stop in front of the house, on its line.
@@ -70,7 +71,7 @@ export function planAiShot(game) {
       kind: 'guard',
       label: 'Aurora puts up a guard.',
       sweep: Math.random() < 0.6,
-      ...throwAt(SHEET.farHogX - 1.6, guardY, 0, spin),
+      ...throwAt(SHEET.farHogX - 1.1, guardY, 0, spin, game.ice),
     };
   } else {
     // Draw: to the button, or tucked beside/behind an opponent stone.
@@ -90,7 +91,7 @@ export function planAiShot(game) {
       kind: 'draw',
       label: oppCounting ? 'Aurora draws around it.' : 'Aurora draws to the button.',
       sweep: Math.random() < 0.75,
-      ...throwAt(targetX, targetY, 0, spin),
+      ...throwAt(targetX, targetY, 0, spin, game.ice),
     };
   }
 
@@ -100,10 +101,12 @@ export function planAiShot(game) {
     plan.power = speedToPower(powerToSpeed(plan.power) * 0.91);
   }
 
-  // Human-like execution error: a whisker of line, a touch of weight.
-  plan.angle += gauss(0.0055);
-  plan.power = clamp(plan.power + gauss(1.5), 5, 98);
-  plan.spin = clamp(plan.spin + gauss(0.08), -1, 1);
+  // Human-like execution error, scaled by difficulty: Casual sprays it,
+  // Championship is metronomic.
+  const err = game.ice ? game.ice.aiErrorScale : 1;
+  plan.angle += gauss(0.0055 * err);
+  plan.power = clamp(plan.power + gauss(1.5 * err), 5, 98);
+  plan.spin = clamp(plan.spin + gauss(0.08 * err), -1, 1);
   return plan;
 }
 
@@ -118,7 +121,7 @@ export function shotCallForPlayer(game) {
       : 'You hold shot stone. A guard in front protects it.';
   }
   const guard = game.stones.find((s) => s.inPlay && s.team === 'aurora' &&
-    s.x > SHEET.farHogX - 4 && s.x < SHEET.farHogX && Math.abs(s.y) < 2.2);
+    s.x >= SHEET.guardZoneX && s.x <= SHEET.houseFrontX && Math.abs(s.y) < 2.2);
   if (guard) return 'Aurora is guarding. Curl around it, or peel the guard away.';
   return isInHouse(shot) && distanceToButton(shot) < 1.0
     ? 'Aurora sits on the button. Takeout weight, hit it square.'

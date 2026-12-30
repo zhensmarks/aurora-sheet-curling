@@ -10,14 +10,27 @@ function drawStone(ctx, view, stone, game) {
   const r = SHEET.stoneRadius * view.scale;
   const team = TEAMS[stone.team];
 
-  // Contact shadow, offset away from the floodlights.
+  // Contact shadow / AO: a tight dark core where granite meets ice plus a
+  // softer directional cast, so the stone sits ON the sheet.
   ctx.save();
-  ctx.globalAlpha = 0.34 * stone.fade;
+  ctx.globalAlpha = 0.30 * stone.fade;
   ctx.fillStyle = '#06222f';
   ctx.beginPath();
-  ctx.ellipse(p.x + r * 0.22, p.y + r * 0.34, r * 1.02, r * 0.86, 0, 0, Math.PI * 2);
+  ctx.ellipse(p.x + r * 0.30, p.y + r * 0.44, r * 1.12, r * 0.92, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.globalAlpha = 0.42 * stone.fade;
+  ctx.beginPath();
+  ctx.ellipse(p.x + r * 0.10, p.y + r * 0.20, r * 0.96, r * 0.80, 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
+  // Impact squash: brief anticipation/recoil deformation after a hit.
+  const squash = stone.squash > 0 ? Math.sin(Math.min(1, stone.squash / 0.16) * Math.PI) * 0.10 : 0;
+  if (squash > 0) {
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    ctx.scale(1 + squash, 1 - squash);
+    ctx.translate(-p.x, -p.y);
+  }
 
   ctx.save();
   ctx.globalAlpha = stone.fade;
@@ -107,7 +120,14 @@ function drawStone(ctx, view, stone, game) {
     ctx.arc(p.x, p.y, r * 1.38 * pulse, 0, Math.PI * 2);
     ctx.stroke();
   }
+  // Aurora rim light on the upper-left edge lifts granite off the ice.
+  ctx.strokeStyle = 'rgba(165, 243, 252, 0.55)';
+  ctx.lineWidth = Math.max(1.2, r * 0.07);
+  ctx.beginPath();
+  ctx.arc(p.x, p.y, r * 0.97, Math.PI * 0.95, Math.PI * 1.55);
+  ctx.stroke();
   ctx.restore();
+  if (squash > 0) ctx.restore();
 }
 
 function roundRectPath(ctx, x, y, w, h, r) {
@@ -220,27 +240,175 @@ export function drawBrush(ctx, view, game) {
   ctx.restore();
 }
 
-export function spawnIceSpray(game, x, y, strength) {
-  const count = Math.min(26, 6 + Math.round(strength * 6));
+export function spawnIceSpray(game, x, y, strength, direction = null, spin = 0) {
+  const count = Math.min(34, 8 + Math.round(strength * 7));
   for (let i = 0; i < count; i++) {
-    if (game.particles.length > 320) return;
-    const angle = Math.random() * Math.PI * 2;
-    const speed = 0.6 + Math.random() * (0.8 + strength * 0.5);
+    if (game.particles.length > 340) return;
+    // Spray fans along the impact normal, then curls with the stone's spin
+    // (curl-noise style) instead of flying in straight lines.
+    const base = direction === null ? Math.random() * Math.PI * 2
+      : direction + (Math.random() - 0.5) * 2.4;
+    const speed = 0.6 + Math.random() * (0.9 + strength * 0.55);
     game.particles.push({
       x, y,
-      vx: Math.cos(angle) * speed,
-      vy: Math.sin(angle) * speed,
-      life: 0.45 + Math.random() * 0.5,
-      maxLife: 0.95,
-      size: 1 + Math.random() * 2.2,
+      vx: Math.cos(base) * speed,
+      vy: Math.sin(base) * speed,
+      swirl: (spin || (Math.random() < 0.5 ? -0.6 : 0.6)) * (2.2 + Math.random() * 2.4),
+      life: 0.45 + Math.random() * 0.55,
+      maxLife: 1.0,
+      size: 1 + Math.random() * 2.4,
       kind: 'spray',
     });
+  }
+}
+
+// Pull-in anticipation: a few ice crystals get sucked toward the contact
+// point in the frames just before a hard collision.
+export function spawnPullIn(game, x, y) {
+  for (let i = 0; i < 3; i++) {
+    if (game.particles.length > 340) return;
+    const angle = Math.random() * Math.PI * 2;
+    const dist = 0.55 + Math.random() * 0.5;
+    game.particles.push({
+      x: x + Math.cos(angle) * dist,
+      y: y + Math.sin(angle) * dist,
+      vx: -Math.cos(angle) * 2.6,
+      vy: -Math.sin(angle) * 2.6,
+      swirl: 3.2,
+      life: 0.22,
+      maxLife: 0.22,
+      size: 1 + Math.random() * 1.6,
+      kind: 'pull',
+    });
+  }
+}
+
+// Impact choreography: white flash -> shockwave rings -> frost residue
+// that spreads, then fades. Capped so big ends stay cheap.
+export function spawnImpactFx(game, impact) {
+  const strength = clamp(impact.strength, 0, 5);
+  game.fx.push({ kind: 'flash', x: impact.x, y: impact.y, age: 0, life: 0.16, strength });
+  game.fx.push({ kind: 'ring', x: impact.x, y: impact.y, age: 0, life: 0.55, strength });
+  game.fx.push({ kind: 'ring', x: impact.x, y: impact.y, age: -0.09, life: 0.7, strength: strength * 0.7 });
+  game.fx.push({
+    kind: 'residue', x: impact.x, y: impact.y, age: 0, life: 3.2,
+    strength, seed: Math.floor(Math.random() * 1e9),
+    angle: impact.angle || 0,
+  });
+  if (game.fx.length > 24) game.fx.splice(0, game.fx.length - 24);
+}
+
+export function updateFx(game, dt) {
+  for (const fx of game.fx) fx.age += dt;
+  game.fx = game.fx.filter((fx) => fx.age < fx.life);
+  for (const stone of game.stones) {
+    if (stone.squash > 0) stone.squash = Math.max(0, stone.squash - dt);
+  }
+}
+
+function drawFxUnder(ctx, view, game) {
+  for (const fx of game.fx) {
+    if (fx.age < 0) continue;
+    const p = worldToScreen(view, fx.x, fx.y);
+    const t = fx.age / fx.life;
+    if (fx.kind === 'residue') {
+      // Frost/scratch residue: branching crystal cracks that spread from
+      // the contact point, hold, then melt away.
+      const spread = Math.min(1, fx.age / 0.5);
+      const fade = t < 0.55 ? 1 : 1 - (t - 0.55) / 0.45;
+      const rng = mulberry32(fx.seed);
+      ctx.save();
+      ctx.globalAlpha = 0.55 * fade;
+      const halo = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, view.scale * (0.5 + fx.strength * 0.16));
+      halo.addColorStop(0, 'rgba(255,255,255,0.38)');
+      halo.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = halo;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, view.scale * (0.5 + fx.strength * 0.16), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(240, 253, 255, 0.85)';
+      for (let i = 0; i < 9; i++) {
+        const a = fx.angle + (i / 9) * Math.PI * 2 + (rng() - 0.5) * 0.5;
+        const len = view.scale * (0.35 + rng() * 0.55) * spread * (0.7 + fx.strength * 0.12);
+        ctx.lineWidth = 1.4 + rng() * 1.6;
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y);
+        const midX = p.x + Math.cos(a) * len * 0.55;
+        const midY = p.y + Math.sin(a) * len * 0.55;
+        ctx.lineTo(midX, midY);
+        ctx.lineTo(p.x + Math.cos(a + 0.35) * len, p.y + Math.sin(a + 0.35) * len);
+        ctx.moveTo(midX, midY);
+        ctx.lineTo(midX + Math.cos(a - 0.7) * len * 0.4, midY + Math.sin(a - 0.7) * len * 0.4);
+        ctx.stroke();
+      }
+      ctx.restore();
+    } else if (fx.kind === 'ring') {
+      // Shockwave: an expanding elliptical ground wave, thinning as it goes.
+      const ease = 1 - Math.pow(1 - t, 3);
+      const radius = view.scale * (0.25 + ease * (0.9 + fx.strength * 0.38));
+      ctx.save();
+      ctx.globalAlpha = (1 - t) * 0.75;
+      ctx.strokeStyle = '#e0fbff';
+      ctx.lineWidth = Math.max(1, (1 - t) * 5);
+      ctx.beginPath();
+      ctx.ellipse(p.x, p.y, radius, radius * 0.82, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.globalAlpha = (1 - t) * 0.35;
+      ctx.strokeStyle = '#67e8f9';
+      ctx.lineWidth = Math.max(1, (1 - t) * 9);
+      ctx.beginPath();
+      ctx.ellipse(p.x, p.y, radius * 0.92, radius * 0.76, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+}
+
+function drawFxOver(ctx, view, game) {
+  for (const fx of game.fx) {
+    if (fx.kind !== 'flash' || fx.age < 0) continue;
+    const p = worldToScreen(view, fx.x, fx.y);
+    const t = fx.age / fx.life;
+    // Short white star flash + dynamic light pool on the ice.
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const lightR = view.scale * (0.62 + fx.strength * 0.17);
+    const light = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, lightR);
+    light.addColorStop(0, `rgba(255, 250, 220, ${0.34 * (1 - t)})`);
+    light.addColorStop(0.5, `rgba(165, 243, 252, ${0.16 * (1 - t)})`);
+    light.addColorStop(1, 'rgba(165,243,252,0)');
+    ctx.fillStyle = light;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, lightR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = (1 - t) * 0.95;
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineCap = 'round';
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2 + 0.4;
+      const len = view.scale * (0.28 + fx.strength * 0.10) * (1 - t * 0.4);
+      ctx.lineWidth = 2.6 - t * 1.6;
+      ctx.beginPath();
+      ctx.moveTo(p.x + Math.cos(a) * len * 0.25, p.y + Math.sin(a) * len * 0.25);
+      ctx.lineTo(p.x + Math.cos(a) * len, p.y + Math.sin(a) * len);
+      ctx.stroke();
+    }
+    ctx.restore();
   }
 }
 
 export function updateParticles(game, dt) {
   for (const particle of game.particles) {
     particle.life -= dt;
+    // Curl: rotate the velocity vector so spray spirals with the spin.
+    if (particle.swirl) {
+      const rot = particle.swirl * dt;
+      const cos = Math.cos(rot);
+      const sin = Math.sin(rot);
+      const vx = particle.vx * cos - particle.vy * sin;
+      particle.vy = particle.vx * sin + particle.vy * cos;
+      particle.vx = vx;
+    }
     particle.x += particle.vx * dt;
     particle.y += particle.vy * dt;
     particle.vx *= Math.pow(0.12, dt);
@@ -277,6 +445,7 @@ function drawSnow(ctx, view, time) {
 }
 
 export function renderStones(ctx, view, game, prediction) {
+  drawFxUnder(ctx, view, game);
   if (prediction && game.activeStone) {
     drawAimPrediction(ctx, view, prediction, game.activeStone.team);
   }
@@ -285,6 +454,7 @@ export function renderStones(ctx, view, game, prediction) {
     .sort((a, b) => a.y - b.y);
   for (const stone of sorted) drawStone(ctx, view, stone, game);
   drawBrush(ctx, view, game);
+  drawFxOver(ctx, view, game);
   drawParticles(ctx, view, game);
   drawSnow(ctx, view, game.time);
 }

@@ -1,7 +1,7 @@
 // Match state and curling rules: ends, hammer, throw order, hog/out
 // removal, and end scoring. No rendering or DOM here.
 
-import { SHEET, MATCH, TEAMS, otherTeam } from './config.js';
+import { SHEET, MATCH, TEAMS, DIFFICULTIES, otherTeam } from './config.js';
 import { distanceToButton, isInHouse } from './physics.js';
 
 let nextStoneId = 1;
@@ -17,6 +17,7 @@ export function makeStone(team, x, y) {
     contact: false,   // has touched another stone this shot
     thrown: false,    // is the stone delivered on the current shot
     fade: 1,
+    squash: 0,        // impact squash timer (rendering only)
   };
 }
 
@@ -51,6 +52,24 @@ export function createMatch() {
     shotMode: null,         // screenshot scene name, or null in a real game
     highlightScoring: false,
     coverTitle: false,
+    // v2: difficulty + ice, impact FX, last-stone drama, stats/history
+    difficulty: 'club',
+    ice: DIFFICULTIES.club,
+    fx: [],                 // impact flashes / shockwave rings / frost residue
+    hitStop: 0,
+    shake: 0,
+    cameraZoom: 1,
+    drama: 0,               // 0..1 last-stone presentation intensity
+    lastStone: false,
+    shotType: 'DRAW',       // automatic shot callout from the aim preview
+    preShot: null,          // snapshot for free-guard-zone restoration
+    deliveredBeforeShot: 0,
+    touchAimLocked: false,
+    stats: {
+      amber: { shots: 0, inHouse: 0, guards: 0, takeouts: 0, hogged: 0 },
+      aurora: { shots: 0, inHouse: 0, guards: 0, takeouts: 0, hogged: 0 },
+    },
+    history: [],            // short shot log, newest last
   };
 }
 
@@ -136,7 +155,7 @@ export function resolveStoppedStones(game) {
     if (isOutOfPlay(stone)) {
       stone.inPlay = false;
       removed.push({ stone, reason: 'out' });
-    } else if (stone.thrown && !stone.contact && stone.x < SHEET.farHogX) {
+    } else if (stone.thrown && !stone.contact && stone.x < SHEET.guardZoneX) {
       stone.inPlay = false;
       removed.push({ stone, reason: 'hogged' });
     }
@@ -146,4 +165,17 @@ export function resolveStoppedStones(game) {
 
 export function teamName(team) {
   return TEAMS[team].name;
+}
+
+// Free guard zone: the band in front of the house. During the first four
+// deliveries of an end an opponent stone resting there may not be removed.
+export function isInFreeGuardZone(stone) {
+  return stone.inPlay &&
+    stone.x >= SHEET.guardZoneX && stone.x <= SHEET.houseFrontX &&
+    Math.abs(stone.y) <= 2.6 &&
+    distanceToButton(stone) > SHEET.houseRadius;
+}
+
+export function freeGuardZoneActive(game) {
+  return game.thrown.amber + game.thrown.aurora < 4;
 }

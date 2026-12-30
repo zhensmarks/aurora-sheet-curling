@@ -4,7 +4,7 @@
 // trail on the ice, and a populated scoreboard — then holds it still
 // while the aurora and snow keep breathing.
 
-import { SHEET } from './config.js';
+import { SHEET, DIFFICULTIES } from './config.js';
 import { makeStone } from './game-state.js';
 
 function place(game, team, x, y, rotation = 0) {
@@ -46,8 +46,8 @@ function sprayBurst(game, x, y) {
 
 // A believable mid-end position: guards up, both teams in the house.
 function midEndPosition(game) {
-  place(game, 'aurora', 20.9, -0.7, 0.6);            // centre guard
-  place(game, 'amber', 21.6, 1.5, 2.1);              // corner guard
+  place(game, 'aurora', 21.4, -0.7, 0.6);            // centre guard (FGZ)
+  place(game, 'amber', 22.1, 1.6, 2.1);              // corner guard (FGZ)
   place(game, 'aurora', SHEET.houseX - 0.35, 1.05, 1.2);
   place(game, 'amber', SHEET.houseX + 0.5, -0.95, 2.8);
   place(game, 'amber', SHEET.houseX - 1.35, -1.25, 0.3);
@@ -63,6 +63,16 @@ function baseScene(game) {
   game.thrown = { amber: 4, aurora: 4 };
   game.spin = 0.6;
   game.power = 0;
+  game.difficulty = 'championship';
+  game.ice = DIFFICULTIES.championship;
+  game.stats = {
+    amber: { shots: 8, inHouse: 4, guards: 2, takeouts: 1, hogged: 0 },
+    aurora: { shots: 8, inHouse: 3, guards: 2, takeouts: 2, hogged: 1 },
+  };
+  game.history = [
+    'E3 Aurora — Guard', 'E3 Amber — Draw in', 'E3 Aurora — Takeout',
+    'E3 Amber — Guard', 'E3 Aurora — Draw in',
+  ];
 }
 
 export function applyScreenshotScene(game, name) {
@@ -80,6 +90,7 @@ export function applyScreenshotScene(game, name) {
     game.sweeping = true;
     game.brush.y = 0.75;
     sprayBurst(game, 15.5, 0.8);
+    game.shotType = 'DRAW';
     game.feedback = 'Sweep it home — Amber is drawing for two.';
     game.hint = 'Hold mouse or Space while a stone slides to sweep.';
     game.shotCall = 'Aurora holds the hammer. Amber needs shot stone.';
@@ -88,44 +99,94 @@ export function applyScreenshotScene(game, name) {
     sweptTrail(game, 15.5, 24.6, 1.9, -0.55);        // last shot's trail
     const stone = place(game, 'amber', SHEET.releaseX, 0, 0.4);
     game.activeStone = stone;
-    game.aimAngle = Math.atan2(0.55, SHEET.houseX - SHEET.releaseX);
+    game.aimAngle = Math.atan2(0.9, SHEET.houseX - SHEET.releaseX);
     game.spin = -0.6;
-    game.power = 52;
+    game.power = 47;
     game.feedback = 'Draw weight, curling up — thread it between the guards.';
     game.hint = 'Mouse aims · A/D sets curl · hold and release to throw.';
     game.shotCall = 'Aurora counts one. Draw closer, or take it out.';
   } else if (name === 'sweep') {
     game.thrown = { amber: 5, aurora: 4 };
     midEndPosition(game);
-    const stone = place(game, 'amber', 17.8, 0.35, 1.1);
+    const stone = place(game, 'amber', 20.62, -0.32, 1.1);
     game.activeStone = stone;
     game.sweeping = true;
-    game.brush.y = 0.55;
-    sweptTrail(game, 7.8, 17.7, -0.5, 0.95);
-    sprayBurst(game, 18.7, 0.6);
+    game.brush.y = 0.62;
+    sweptTrail(game, 7.8, 20.5, -0.5, 0.35);
+    sprayBurst(game, 21.05, -0.55);
     game.power = 51;
-    game.feedback = 'Hard sweeping — holding the line past the guard.';
+    game.shotType = 'PEEL THE GUARD';
+    // Impact peak frozen mid-collision: flash, shockwave, frost residue.
+    game.fx.push(
+      { kind: 'flash', x: 21.05, y: -0.55, age: 0.03, life: 0.16, strength: 3.4 },
+      { kind: 'ring', x: 21.05, y: -0.55, age: 0.16, life: 0.55, strength: 3.4 },
+      { kind: 'ring', x: 21.05, y: -0.55, age: 0.07, life: 0.7, strength: 2.4 },
+      { kind: 'residue', x: 21.05, y: -0.55, age: 0.25, life: 3.2, strength: 3.4, seed: 424242, angle: 0.2 },
+    );
+    sprayBurst(game, 21.05, -0.55);
+    game.feedback = 'Contact! Amber peels the guard — sweep the roll.';
     game.hint = 'Sweeping cuts friction and straightens the curl.';
     game.shotCall = 'This draw has to reach the four-foot.';
   } else if (name === 'house') {
-    game.thrown = { amber: 6, aurora: 6 };
-    game.scores = { amber: [2, 0, 2], aurora: [0, 1, 0] };
-    place(game, 'aurora', 20.9, -0.7, 0.6);
+    game.thrown = { amber: 6, aurora: 5 };
+    game.scores = { amber: [2, 0], aurora: [0, 1] };
+    game.end = 3;
+    place(game, 'aurora', 21.4, -0.7, 0.6);
     place(game, 'amber', SHEET.houseX - 0.35, 0.42, 1.4);   // shot stone
     place(game, 'amber', SHEET.houseX + 0.72, -0.55, 2.6);  // second counter
     place(game, 'aurora', SHEET.houseX - 1.5, -1.05, 0.2);
     place(game, 'amber', SHEET.houseX + 1.6, 1.25, 2.0);
     place(game, 'aurora', SHEET.houseX + 0.2, 1.95, 1.1);
     place(game, 'aurora', SHEET.houseX - 2.15, 0.9, 2.9);
-    sweptTrail(game, 16.5, 25.2, -1.15, 0.8);
-    game.highlightScoring = true;
-    game.banner = {
-      title: 'Amber scores 2',
-      sub: 'End 3 complete — Aurora takes the hammer',
-    };
-    game.feedback = 'Two counters in the house. Amber steals the end.';
-    game.hint = 'Only the closest team scores.';
-    game.shotCall = 'Amber leads 4–1 with one end to play.';
+    sweptTrail(game, 16.5, 24.4, -1.15, 0.8);
+    const last = place(game, 'amber', 24.15, -0.55, 0.7);
+    game.activeStone = last;
+    game.sweeping = true;
+    game.brush.y = -0.95;
+    game.lastStone = true;
+    game.drama = 1;
+    game.cameraZoom = 1.11;
+    game.shotType = 'DRAW';
+    game.power = 51;
+    game.feedback = 'Last stone sliding for two — hold the line!';
+    game.hint = 'Slow motion at the house. Hold to sweep.';
+    game.shotCall = 'Amber needs this inside Aurora\u2019s best to score two.';
+  } else if (name.startsWith('impact')) {
+    game.thrown = { amber: 3, aurora: 3 };
+    place(game, 'aurora', 24.9, 0.35, 1.2);
+    place(game, 'amber', SHEET.houseX + 0.5, -0.95, 2.8);
+    place(game, 'aurora', 21.4, -0.7, 0.6);
+    const stone = place(game, 'amber', 24.12, 0.22, 0.9);
+    game.activeStone = stone;
+    game.shotType = 'TAKEOUT';
+    game.power = 74;
+    if (name === 'impact-before') {
+      for (let i = 0; i < 14; i++) {
+        const a = (i / 14) * Math.PI * 2;
+        game.particles.push({
+          x: 24.5 + Math.cos(a) * 0.75, y: 0.3 + Math.sin(a) * 0.6,
+          vx: 0, vy: 0, life: 0.2, maxLife: 0.22,
+          size: 1.4 + (i % 3), kind: 'pull',
+        });
+      }
+      game.feedback = 'Takeout weight — contact coming.';
+    } else if (name === 'impact') {
+      game.fx.push(
+        { kind: 'flash', x: 24.5, y: 0.3, age: 0.02, life: 0.16, strength: 3.8 },
+        { kind: 'ring', x: 24.5, y: 0.3, age: 0.14, life: 0.55, strength: 3.8 },
+        { kind: 'residue', x: 24.5, y: 0.3, age: 0.2, life: 3.2, strength: 3.8, seed: 777001, angle: 0.1 },
+      );
+      sprayBurst(game, 24.5, 0.3);
+      game.feedback = 'Impact! Aurora\u2019s stone is on its way out.';
+    } else {
+      game.fx.push(
+        { kind: 'residue', x: 24.5, y: 0.3, age: 1.6, life: 3.2, strength: 3.8, seed: 777001, angle: 0.1 },
+        { kind: 'ring', x: 24.5, y: 0.3, age: 0.5, life: 0.55, strength: 2.0 },
+      );
+      game.feedback = 'Frost residue marks the hit as stones roll clear.';
+    }
+    game.hint = 'Hit-stop, shockwave and frost on every hard contact.';
+    game.shotCall = 'Takeout called on the shot stone.';
   }
   return game;
 }

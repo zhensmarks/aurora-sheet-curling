@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Aurora Sheet Curling</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Ccircle cx=%2716%27 cy=%2716%27 r=%2715%27 fill=%27%230e7490%27/%3E%3Ccircle cx=%2716%27 cy=%2716%27 r=%279%27 fill=%27%23f8fafc%27/%3E%3Ccircle cx=%2716%27 cy=%2716%27 r=%274%27 fill=%27%23d92b4a%27/%3E%3C/svg%3E">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -33,6 +34,7 @@
       <div id="stage-wrap">
         <canvas id="game-canvas" width="960" height="540" aria-label="Curling sheet"></canvas>
         <div id="banner" class="hidden" aria-live="polite"></div>
+        <div id="shot-callout" aria-live="polite">SHOT CALL · DRAW</div>
         <div id="help-overlay" class="hidden" role="dialog" aria-label="How to play">
           <h2>How to play</h2>
           <p>You are <strong class="amber-text">Amber</strong>. The <strong class="teal-text">Aurora</strong> skip throws against you.
@@ -46,12 +48,20 @@
                 friction, straightens the line, and leaves a glossy trail. Move the mouse
                 to place the brush.</li>
             <li><b>R</b> restart &nbsp; <b>M</b> mute &nbsp; <b>H</b> help</li>
+            <li><b>Touch</b> — drag to aim, lift, then press-and-hold to charge and
+                release to throw. Hold while your stone slides to sweep. The
+                on-screen curl buttons set spin.</li>
+            <li><b>Difficulty</b> — Casual / Club / Championship changes the ice
+                (friction and curl) and how precisely the Aurora skip throws.
+                It applies from the next throw.</li>
           </ul>
           <p>Only the team closest to the button scores — one point per stone closer than
-             the opponent's best. A stone that stops before the far hog line without hitting
+             the opponent's best. A stone that stops short of the guard zone without hitting
              anything is hogged and removed. Stones through the house or off the side are out.
-             Simplified house rule: there is no free-guard zone, so guards can be taken out
-             at any time. The team that does not score gets the hammer next end; a blank end
+             Free guard zone: during the first four deliveries of an end, a guard resting
+             in the amber zone in front of the house cannot be removed — knock it out and
+             the stones are restored and your stone is removed instead. The team that does
+             not score gets the hammer next end; a blank end
              keeps the hammer. Tied after four ends? One extra end decides it.</p>
           <button id="help-close" type="button">Back to the ice</button>
         </div>
@@ -74,9 +84,9 @@
         <div id="spin-block">
           <div class="control-labels"><span>CURL</span><span id="spin-readout">straight</span></div>
           <div id="spin-track">
-            <span class="spin-end">A &#8634;</span>
+            <button id="curl-left" type="button" class="curl-button" title="Curl up (A)" aria-label="Curl up">A &#8634;</button>
             <div id="spin-notches"></div>
-            <span class="spin-end">&#8635; D</span>
+            <button id="curl-right" type="button" class="curl-button" title="Curl down (D)" aria-label="Curl down">&#8635; D</button>
           </div>
           <div class="power-scale"><span>curls up</span><span>straight</span><span>curls down</span></div>
         </div>
@@ -122,17 +132,25 @@
 
       <div class="panel-section controls-summary">
         <h3>CONTROLS</h3>
-        <p><b>Mouse</b> aim &nbsp; <b>Hold + release</b> throw</p>
-        <p><b>A / D</b> curl &nbsp; <b>Arrows</b> fine aim</p>
-        <p><b>Hold while sliding</b> sweep the stone</p>
+        <p><b>Mouse / touch drag</b> aim &nbsp; <b>Hold + release</b> throw</p>
+        <p><b>A / D</b> or curl buttons &nbsp; <b>Hold sliding</b> sweep</p>
         <p><b>H</b> help &nbsp; <b>M</b> mute &nbsp; <b>R</b> restart</p>
       </div>
 
-      <div class="panel-section legend">
-        <h3>READING THE SHEET</h3>
-        <p><span class="legend-swatch hog-swatch"></span> Far hog line — your stone must cross it</p>
-        <p><span class="legend-swatch house-swatch"></span> The house — closest to the button scores</p>
-        <p><span class="legend-swatch trail-swatch"></span> Glossy trail — freshly swept ice</p>
+      <div class="panel-section">
+        <h3>DIFFICULTY</h3>
+        <div id="difficulty-row" role="group" aria-label="Difficulty">
+          <button type="button" data-difficulty="casual">Casual</button>
+          <button type="button" data-difficulty="club">Club</button>
+          <button type="button" data-difficulty="championship">Championship</button>
+        </div>
+        <p id="difficulty-blurb">Club ice · a fair fight</p>
+      </div>
+
+      <div class="panel-section">
+        <h3>MATCH STATS</h3>
+        <p id="stats-line">No stones thrown yet.</p>
+        <ul id="shot-history"></ul>
       </div>
     </aside>
   </main>

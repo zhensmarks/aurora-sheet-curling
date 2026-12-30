@@ -9,7 +9,9 @@ export const SHEET = {
   hackX: 1.2,
   releaseX: 3.2,       // where a thrown stone starts sliding
   nearHogX: 7.5,
-  farHogX: 22.5,       // thrown stone must cross this (or hit something)
+  farHogX: 22.5,
+  guardZoneX: 20.3,    // front of the free-guard zone; stopping short = hogged
+  houseFrontX: 23.1,   // front edge of the house rings
   houseX: 25.8,        // button (centre of the house)
   houseY: 0,
   houseRadius: 2.7,
@@ -47,6 +49,27 @@ export const PHYSICS = {
   minThrowSpeed: 2.5,      // power 0
   maxThrowSpeed: 11.0,     // power 100
   fixedStep: 1 / 120,
+};
+
+// Difficulty changes both the Aurora skip's execution error and the ice
+// itself: casual ice is slower and straighter, championship ice is keen
+// (low friction) with a curl that really bites.
+export const DIFFICULTIES = {
+  casual: {
+    id: 'casual', name: 'Casual',
+    friction: 1.18, curlScale: 0.72, aiErrorScale: 2.3,
+    blurb: 'Slow, straight ice · forgiving Aurora skip',
+  },
+  club: {
+    id: 'club', name: 'Club',
+    friction: 1.05, curlScale: 1.0, aiErrorScale: 1.0,
+    blurb: 'Club ice · a fair fight',
+  },
+  championship: {
+    id: 'championship', name: 'Championship',
+    friction: 0.92, curlScale: 1.38, aiErrorScale: 0.42,
+    blurb: 'Keen ice, big curl · ruthless Aurora skip',
+  },
 };
 
 export function otherTeam(teamId) {

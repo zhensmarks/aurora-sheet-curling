@@ -3,13 +3,14 @@
 // each intent means for the current phase (charge vs. sweep, etc.).
 
 export function attachInput(canvas, handlers) {
-  const pointer = { x: 0, y: 0, inside: false, down: false };
+  const pointer = { x: 0, y: 0, inside: false, down: false, type: 'mouse' };
 
   function updatePointer(event) {
     const rect = canvas.getBoundingClientRect();
     pointer.x = event.clientX - rect.left;
     pointer.y = event.clientY - rect.top;
     pointer.inside = true;
+    if (event.pointerType) pointer.type = event.pointerType;
   }
 
   canvas.addEventListener('pointermove', (event) => {

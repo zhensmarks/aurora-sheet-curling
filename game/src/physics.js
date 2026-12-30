@@ -16,8 +16,9 @@ export function speedToPower(speed) {
 }
 
 // Speed needed to slide `distance` and stop, at plain (unswept) friction.
-export function drawSpeedForDistance(distance) {
-  return Math.sqrt(2 * PHYSICS.friction * Math.max(0, distance));
+export function drawSpeedForDistance(distance, env = null) {
+  const friction = env ? env.friction : PHYSICS.friction;
+  return Math.sqrt(2 * friction * Math.max(0, distance));
 }
 
 export function stoneSpeed(stone) {
@@ -35,17 +36,18 @@ export function isInHouse(stone) {
 // Lateral curl acceleration. Spin > 0 is a clockwise handle, which curls
 // the stone to its right (toward +y while travelling +x). The effect is
 // small at release speed and bites as the stone slows, like real ice.
-function curlAcceleration(stone, speed, swept) {
+function curlAcceleration(stone, speed, swept, env = null) {
   const slowFactor = clamp(1.55 - speed / 5.2, 0.18, 1.35);
   const scale = swept ? PHYSICS.sweptCurlScale : 1;
-  return stone.spin * PHYSICS.curlStrength * slowFactor * scale;
+  const iceCurl = env ? env.curlScale : 1;
+  return stone.spin * PHYSICS.curlStrength * slowFactor * scale * iceCurl;
 }
 
 // Advance one stone by dt. `sweep` is null or { side } where side is the
 // lateral offset of the brush from the stone centre (-1..1); sweeping
 // lowers friction, straightens curl, and bends the line a touch toward
 // the brush.
-export function stepStone(stone, dt, sweep = null) {
+export function stepStone(stone, dt, sweep = null, env = null) {
   const speed = stoneSpeed(stone);
   if (speed <= 0) return;
   const ux = stone.vx / speed;
@@ -53,7 +55,7 @@ export function stepStone(stone, dt, sweep = null) {
   const swept = Boolean(sweep);
 
   // Curl acts perpendicular to travel, toward the right for spin > 0.
-  const curl = curlAcceleration(stone, speed, swept);
+  const curl = curlAcceleration(stone, speed, swept, env);
   let ax = -uy * curl;
   let ay = ux * curl;
   if (swept && sweep.side) {
@@ -65,7 +67,8 @@ export function stepStone(stone, dt, sweep = null) {
   stone.vy += ay * dt;
 
   // Friction opposes travel.
-  const decel = PHYSICS.friction * (swept ? PHYSICS.sweptFrictionScale : 1);
+  const baseFriction = env ? env.friction : PHYSICS.friction;
+  const decel = baseFriction * (swept ? PHYSICS.sweptFrictionScale : 1);
   const newSpeed = stoneSpeed(stone);
   if (newSpeed <= decel * dt + PHYSICS.stopSpeed * 0.4) {
     stone.vx = 0;
@@ -117,11 +120,11 @@ export function collideStones(a, b) {
 
 // Step every stone, resolve collisions, and report impacts via callback
 // ({ x, y, strength, a, b }) for sound and ice-spray particles.
-export function stepWorld(stones, dt, sweepForStone, onImpact) {
+export function stepWorld(stones, dt, sweepForStone, onImpact, env = null) {
   for (const stone of stones) {
     if (!stone.inPlay) continue;
     const sweep = sweepForStone ? sweepForStone(stone) : null;
-    stepStone(stone, dt, sweep);
+    stepStone(stone, dt, sweep, env);
   }
   for (let i = 0; i < stones.length; i++) {
     for (let j = i + 1; j < stones.length; j++) {
@@ -130,7 +133,11 @@ export function stepWorld(stones, dt, sweepForStone, onImpact) {
       if (!a.inPlay || !b.inPlay) continue;
       const strength = collideStones(a, b);
       if (strength > 0 && onImpact) {
-        onImpact({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, strength, a, b });
+        onImpact({
+          x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, strength, a, b,
+          angle: Math.atan2(b.y - a.y, b.x - a.x),
+          spin: a.spin,
+        });
       }
     }
   }
@@ -143,7 +150,7 @@ export function anyStoneMoving(stones) {
 // Simulate a hypothetical throw (ignoring other stones except as a stop
 // marker) for the aim prediction dots. Returns sampled points, the
 // resting point, and the first stone it would touch, if any.
-export function simulatePath({ x, y, angle, power, spin }, obstacles = []) {
+export function simulatePath({ x, y, angle, power, spin }, obstacles = [], env = null) {
   const speed = powerToSpeed(power);
   const ghost = {
     x, y,
@@ -155,7 +162,7 @@ export function simulatePath({ x, y, angle, power, spin }, obstacles = []) {
   let hitStone = null;
   const dt = 1 / 90;
   for (let step = 0; step < 90 * 16; step++) {
-    stepStone(ghost, dt, null);
+    stepStone(ghost, dt, null, env);
     if (step % 7 === 0) points.push({ x: ghost.x, y: ghost.y });
     for (const other of obstacles) {
       if (!other.inPlay) continue;
@@ -171,8 +178,8 @@ export function simulatePath({ x, y, angle, power, spin }, obstacles = []) {
 }
 
 // Expected sideways curl over a full draw, used by the AI to aim off.
-export function expectedCurl(spin, power) {
+export function expectedCurl(spin, power, env = null) {
   const sim = simulatePath(
-    { x: SHEET.releaseX, y: 0, angle: 0, power, spin }, []);
+    { x: SHEET.releaseX, y: 0, angle: 0, power, spin }, [], env);
   return sim.restY;
 }

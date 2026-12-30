@@ -228,7 +228,7 @@ function roundRect(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
-function drawIceAndLines(ctx, view) {
+function drawIceAndLines(ctx, view, game) {
   if (!iceTexture) iceTexture = buildIceTexture();
   const tl = worldToScreen(view, 0, -SHEET.halfWidth);
   const br = worldToScreen(view, SHEET.boardX, SHEET.halfWidth);
@@ -248,6 +248,28 @@ function drawIceAndLines(ctx, view) {
     ctx.stroke();
   };
 
+  // Free guard zone: amber band in front of the house, brighter while the
+  // rule is live (first four deliveries), with its name etched on the ice.
+  const fgzActive = game.thrown.amber + game.thrown.aurora < 4;
+  const fgzTl = worldToScreen(view, SHEET.guardZoneX, -2.6);
+  const fgzBr = worldToScreen(view, SHEET.houseFrontX, 2.6);
+  ctx.fillStyle = fgzActive ? 'rgba(245, 158, 11, 0.20)' : 'rgba(245, 158, 11, 0.07)';
+  ctx.fillRect(fgzTl.x, fgzTl.y, fgzBr.x - fgzTl.x, fgzBr.y - fgzTl.y);
+  ctx.strokeStyle = fgzActive ? 'rgba(217, 119, 6, 0.75)' : 'rgba(217, 119, 6, 0.30)';
+  ctx.lineWidth = 1.6;
+  ctx.setLineDash([6, 5]);
+  ctx.strokeRect(fgzTl.x, fgzTl.y, fgzBr.x - fgzTl.x, fgzBr.y - fgzTl.y);
+  ctx.setLineDash([]);
+  ctx.save();
+  const fgzLabel = worldToScreen(view, (SHEET.guardZoneX + SHEET.houseFrontX) / 2, 1.95);
+  ctx.translate(fgzLabel.x, fgzLabel.y);
+  ctx.rotate(-Math.PI / 2);
+  ctx.fillStyle = fgzActive ? 'rgba(146, 64, 14, 0.85)' : 'rgba(146, 64, 14, 0.45)';
+  ctx.font = `800 ${Math.max(9, view.scale * 0.34)}px "Segoe UI", Arial, sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.fillText(fgzActive ? 'FREE GUARD ZONE' : 'GUARD ZONE', 0, 0);
+  ctx.restore();
+
   // House rings: aurora teal, white, ember red, white button.
   const centre = worldToScreen(view, SHEET.houseX, SHEET.houseY);
   const ringColors = ['#0e7490', '#f4fafc', '#d92b4a', '#f4fafc'];
@@ -264,6 +286,22 @@ function drawIceAndLines(ctx, view) {
   ctx.beginPath();
   ctx.arc(centre.x, centre.y, 0.09 * view.scale, 0, Math.PI * 2);
   ctx.fill();
+
+  // Dynamic light over the house: a breathing aurora pool that swells
+  // during last-stone drama, so the target always reads first.
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  const pulse = 0.5 + 0.5 * Math.sin(game.time * 1.6);
+  const glowR = SHEET.houseRadius * view.scale * (1.25 + game.drama * 0.35);
+  const houseGlow = ctx.createRadialGradient(centre.x, centre.y, 0, centre.x, centre.y, glowR);
+  houseGlow.addColorStop(0, `rgba(94, 234, 212, ${0.10 + pulse * 0.05 + game.drama * 0.16})`);
+  houseGlow.addColorStop(0.7, `rgba(129, 140, 248, ${0.05 + game.drama * 0.08})`);
+  houseGlow.addColorStop(1, 'rgba(94,234,212,0)');
+  ctx.fillStyle = houseGlow;
+  ctx.beginPath();
+  ctx.arc(centre.x, centre.y, glowR, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
 
   // Painted lines under the ice surface.
   line(0, 0, SHEET.boardX, 0, 'rgba(14, 116, 144, 0.55)', 0.045);            // centre
@@ -309,13 +347,14 @@ function drawIceAndLines(ctx, view) {
                                  [0.34, 'rgba(45, 212, 191, 0.12)']]) {
     ctx.fillStyle = color;
     ctx.beginPath();
-    const yBase = tl.y + (br.y - tl.y) * (0.14 + offset);
+    const yBase = tl.y + (br.y - tl.y) * (0.14 + offset) +
+      Math.sin(game.time * 0.5 + offset * 18) * 7;
     ctx.moveTo(tl.x, yBase + 26);
     for (let x = tl.x; x <= br.x; x += 36) {
-      ctx.lineTo(x, yBase + Math.sin(x * 0.008 + offset * 22) * 15);
+      ctx.lineTo(x, yBase + Math.sin(x * 0.008 + offset * 22 + game.time * 0.7) * 15);
     }
     for (let x = br.x; x >= tl.x; x -= 36) {
-      ctx.lineTo(x, yBase + 30 + Math.sin(x * 0.008 + offset * 22) * 15);
+      ctx.lineTo(x, yBase + 30 + Math.sin(x * 0.008 + offset * 22 + game.time * 0.7) * 15);
     }
     ctx.closePath();
     ctx.fill();
@@ -344,7 +383,8 @@ function drawIceAndLines(ctx, view) {
   // Distance haze toward the far end, then a soft vignette.
   const haze = ctx.createLinearGradient(tl.x, 0, br.x, 0);
   haze.addColorStop(0, 'rgba(180, 225, 240, 0)');
-  haze.addColorStop(1, 'rgba(160, 215, 235, 0.13)');
+  haze.addColorStop(0.72, 'rgba(170, 220, 238, 0.06)');
+  haze.addColorStop(1, 'rgba(150, 210, 235, 0.20)');
   ctx.fillStyle = haze;
   ctx.fillRect(tl.x, tl.y, br.x - tl.x, br.y - tl.y);
   ctx.restore();
@@ -376,12 +416,13 @@ function drawTrails(ctx, view, game) {
   }
 }
 
-function drawVignette(ctx, view) {
+function drawVignette(ctx, view, game) {
+  const drama = game ? game.drama : 0;
   const grad = ctx.createRadialGradient(
-    view.width / 2, view.height / 2, view.height * 0.42,
+    view.width / 2, view.height / 2, view.height * (0.42 - drama * 0.10),
     view.width / 2, view.height / 2, view.width * 0.72);
   grad.addColorStop(0, 'rgba(2, 10, 18, 0)');
-  grad.addColorStop(1, 'rgba(2, 10, 18, 0.42)');
+  grad.addColorStop(1, `rgba(2, 10, 18, ${0.42 + drama * 0.30})`);
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, view.width, view.height);
 }
@@ -405,8 +446,8 @@ function drawCoverTitle(ctx, view) {
 export function renderSheet(ctx, view, game) {
   drawBackdrop(ctx, view, game.time);
   drawBoards(ctx, view);
-  drawIceAndLines(ctx, view);
+  drawIceAndLines(ctx, view, game);
   drawTrails(ctx, view, game);
   if (game.coverTitle) drawCoverTitle(ctx, view);
-  drawVignette(ctx, view);
+  drawVignette(ctx, view, game);
 }

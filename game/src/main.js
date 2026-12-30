@@ -2,19 +2,21 @@
 // fixed-step game loop. Rendering, physics, AI, audio, and HUD each live
 // in their own module; this file wires them together.
 
-import { SHEET, MATCH, PHYSICS, clamp } from './config.js';
+import { SHEET, MATCH, PHYSICS, DIFFICULTIES, clamp } from './config.js';
 import {
   createMatch, makeStone, resetEnd, currentThrower, endIsComplete,
   applyEndScore, matchWinner, resolveStoppedStones, isOutOfPlay,
-  houseStones, teamName,
+  houseStones, teamName, isInFreeGuardZone,
 } from './game-state.js';
 import {
   powerToSpeed, stoneSpeed, anyStoneMoving, stepWorld, simulatePath,
   distanceToButton, isInHouse,
 } from './physics.js';
 import { planAiShot, shotCallForPlayer } from './ai-opponent.js';
-import { computeView, screenToWorld, renderSheet } from './render-sheet.js';
-import { renderStones, spawnIceSpray, updateParticles } from './render-stones.js';
+import { computeView, screenToWorld, worldToScreen, renderSheet } from './render-sheet.js';
+import {
+  renderStones, spawnIceSpray, spawnPullIn, spawnImpactFx, updateParticles, updateFx,
+} from './render-stones.js';
 import { collectHud, buildHud, updateHud } from './scoreboard.js';
 import { attachInput } from './input.js';
 import { audio } from './audio.js';
@@ -47,8 +49,11 @@ window.addEventListener('resize', resize);
 
 function newMatch() {
   const muted = game.muted;
+  const difficulty = game.difficulty;
   game = createMatch();
   game.muted = muted;
+  game.difficulty = difficulty;
+  game.ice = DIFFICULTIES[difficulty];
   audio.setMuted(muted);
   currentTrail = null;
   game.feedback = 'Aurora holds the hammer — you throw first.';
@@ -57,6 +62,9 @@ function newMatch() {
 
 // ------------------------------------------------------------- turn flow
 function beginTurn() {
+  game.ice = DIFFICULTIES[game.difficulty]; // difficulty applies from this throw
+  game.lastStone = false;
+  game.touchAimLocked = false;
   const thrower = currentThrower(game);
   if (!thrower) {
     finishEnd();
@@ -94,15 +102,23 @@ function throwStone(power) {
   stone.spin = game.spin;
   stone.thrown = true;
   stone.contact = false;
+  // Snapshot for free-guard-zone restoration, taken before delivery.
+  game.deliveredBeforeShot = game.thrown.amber + game.thrown.aurora;
+  game.preShot = game.stones
+    .filter((s) => s !== stone)
+    .map((s) => ({ stone: s, x: s.x, y: s.y, inPlay: s.inPlay, spin: s.spin, rotation: s.rotation }));
+  game.lastStone = game.deliveredBeforeShot === MATCH.stonesPerEnd * 2 - 1;
   game.thrown[stone.team] += 1;
   game.removedThisShot = [];
   game.phase = 'sliding';
   game.sweeping = false;
   currentTrail = null;
   if (stone.team === 'aurora') game.feedback = game.aiPlan.label;
-  game.hint = stone.team === 'amber'
-    ? 'Hold mouse or Space to sweep — move the mouse to place the brush.'
-    : 'Aurora delivers… watch the line.';
+  game.hint = game.lastStone
+    ? 'Last stone of the end — hold to sweep it home.'
+    : stone.team === 'amber'
+      ? 'Hold mouse or Space to sweep — move the mouse to place the brush.'
+      : 'Aurora delivers… watch the line.';
   audio.whoosh();
 }
 
@@ -123,13 +139,33 @@ function classifyShot(stone, removed) {
       : `Drawn into the house by ${name}.`;
   }
   if (stone.contact) return `${name} makes contact and rolls out.`;
-  if (stone.x > SHEET.farHogX - 4.5 && stone.x < SHEET.farHogX && Math.abs(stone.y) < 2.6) {
+  if (isInFreeGuardZone(stone)) {
     return `Guard in place for ${name}.`;
   }
   if (distanceToButton(stone) < SHEET.houseRadius + 1.2) {
     return `Just outside the house for ${name}.`;
   }
   return `${name}'s stone comes to rest.`;
+}
+
+function recordShot(stone, forcedKind, removed) {
+  const stats = game.stats[stone.team];
+  stats.shots += 1;
+  const tookOut = removed.filter((r) => r.stone.team !== stone.team).length;
+  stats.takeouts += tookOut;
+  if (removed.some((r) => r.stone === stone && r.reason === 'hogged')) stats.hogged += 1;
+  let kind = forcedKind;
+  if (!kind) {
+    if (tookOut > 0) kind = 'Takeout';
+    else if (stone.inPlay && isInHouse(stone)) { kind = 'Draw in'; stats.inHouse += 1; }
+    else if (stone.inPlay && isInFreeGuardZone(stone)) { kind = 'Guard'; stats.guards += 1; }
+    else if (!stone.inPlay) kind = 'Out';
+    else kind = 'Rest';
+  } else if (stone.inPlay && isInHouse(stone)) {
+    stats.inHouse += 1;
+  }
+  game.history.push(`E${game.end} ${teamName(stone.team)} — ${kind}`);
+  if (game.history.length > 24) game.history.shift();
 }
 
 function finishShot() {
@@ -139,9 +175,31 @@ function finishShot() {
   audio.setBrush(false);
   audio.setRumble(0);
   if (stone) {
-    game.feedback = classifyShot(stone, removed);
-    if (removed.some((r) => r.reason === 'hogged')) audio.lowThud();
+    // Free guard zone: an opponent guard removed during the first four
+    // deliveries is restored, and the thrown stone is taken out instead.
+    const fgzViolation = game.deliveredBeforeShot < 4 && game.preShot &&
+      removed.some((r) => r.stone.team !== stone.team &&
+        game.preShot.some((snap) => snap.stone === r.stone && snap.inPlay &&
+          isInFreeGuardZone({ ...snap.stone, x: snap.x, y: snap.y, inPlay: true })));
+    if (fgzViolation) {
+      for (const snap of game.preShot) {
+        snap.stone.x = snap.x; snap.stone.y = snap.y;
+        snap.stone.inPlay = snap.inPlay; snap.stone.spin = snap.spin;
+        snap.stone.rotation = snap.rotation;
+        snap.stone.vx = 0; snap.stone.vy = 0; snap.stone.fade = 1;
+      }
+      stone.inPlay = false;
+      game.feedback =
+        `Free guard zone! The guard is restored and ${teamName(stone.team)}'s stone is removed.`;
+      recordShot(stone, 'FGZ foul', removed);
+      audio.lowThud();
+    } else {
+      game.feedback = classifyShot(stone, removed);
+      recordShot(stone, null, removed);
+      if (removed.some((r) => r.reason === 'hogged')) audio.lowThud();
+    }
   }
+  game.lastStone = false;
   game.activeStone = null;
   game.power = 0;
   if (endIsComplete(game)) finishEnd();
@@ -178,7 +236,8 @@ function advanceAfterBanner() {
     game.phase = 'over';
     game.banner = {
       title: `${teamName(winner)} wins the match`,
-      sub: 'Press R or Restart for another four ends',
+      sub: `Amber ${game.stats.amber.inHouse} in house/${game.stats.amber.takeouts} takeouts · ` +
+        `Aurora ${game.stats.aurora.inHouse}/${game.stats.aurora.takeouts} — R to play again`,
     };
     game.feedback = winner === 'amber'
       ? 'You take the match under the aurora. Beautiful curling.'
@@ -204,7 +263,17 @@ function sweepForStone(stone) {
 
 function onImpact(impact) {
   if (impact.strength < 0.25) return;
-  spawnIceSpray(game, impact.x, impact.y, impact.strength);
+  spawnIceSpray(game, impact.x, impact.y, impact.strength, impact.angle, impact.spin);
+  if (impact.strength > 0.7) {
+    spawnImpactFx(game, impact);
+    impact.a.squash = 0.16;
+    impact.b.squash = 0.16;
+    // Hit-stop + measured shake on the canvas only — DOM UI never moves.
+    if (impact.strength > 1.4) {
+      game.hitStop = Math.min(0.07, impact.strength * 0.016);
+      game.shake = Math.min(1, impact.strength / 4.5);
+    }
+  }
   if (game.time - lastClackAt > 0.06) {
     audio.clack(impact.strength);
     lastClackAt = game.time;
@@ -236,14 +305,27 @@ function updateSliding(dt) {
   if (game.sweeping) recordTrailPoint();
   else currentTrail = null;
 
-  stepWorld(game.stones, dt, sweepForStone, onImpact);
+  // Anticipation: crystals pull in toward the contact point just before
+  // a fast stone arrives at another stone.
+  if (stone && stone.inPlay && stoneSpeed(stone) > 2.2 && Math.random() < 0.5) {
+    for (const other of game.stones) {
+      if (other === stone || !other.inPlay) continue;
+      const d = Math.hypot(other.x - stone.x, other.y - stone.y);
+      if (d > SHEET.stoneRadius * 2 && d < 1.7) {
+        spawnPullIn(game, (stone.x + other.x) / 2, (stone.y + other.y) / 2);
+        break;
+      }
+    }
+  }
+
+  stepWorld(game.stones, dt, sweepForStone, onImpact, game.ice);
 
   // Stones crossing a side line or the back line leave play at once.
   for (const s of game.stones) {
     if (s.inPlay && isOutOfPlay(s)) {
       s.inPlay = false;
       game.removedThisShot.push({ stone: s, reason: 'out' });
-      spawnIceSpray(game, clamp(s.x, 0, SHEET.boardX), clamp(s.y, -5, 5), 1.2);
+      spawnIceSpray(game, clamp(s.x, 0, SHEET.boardX), clamp(s.y, -5, 5), 1.2, 0, s.spin);
     }
   }
 
@@ -260,6 +342,13 @@ function tick(dt) {
   if (game.phase === 'shot') return; // showcase scenes hold still
 
   updateParticles(game, dt);
+  updateFx(game, dt);
+  game.shake = Math.max(0, game.shake - dt * 5.5);
+  // Last-stone drama: ease zoom/vignette in as the stone nears the house.
+  const dramaTarget = game.lastStone && game.phase === 'sliding' &&
+    game.activeStone && game.activeStone.x > 16 ? 1 : 0;
+  game.drama += clamp(dramaTarget - game.drama, -dt * 1.4, dt * 1.4);
+  game.cameraZoom = 1 + game.drama * 0.11;
   for (const trail of game.trails) {
     if (!trail.persistent) trail.alpha -= dt / 7;
   }
@@ -313,20 +402,43 @@ function releaseAction() {
   else if (game.phase === 'sliding') game.sweeping = false;
 }
 
+function pointerToWorld(pointer) {
+  // Undo the last-stone camera zoom so aim/sweep stay under the finger.
+  let { x, y } = pointer;
+  if (view.zoom && view.zoom !== 1) {
+    x = view.zoomCx + (x - view.zoomCx) / view.zoom;
+    y = view.zoomCy + (y - view.zoomCy) / view.zoom;
+  }
+  return screenToWorld(view, x, y);
+}
+
+let touchAiming = false;
 attachInput(canvas, {
   onPointerMove(pointer) {
-    mouseWorld = screenToWorld(view, pointer.x, pointer.y);
+    mouseWorld = pointerToWorld(pointer);
     updateAimFromMouse();
     if (game.sweeping && game.activeStone && game.activeStone.team === 'amber') {
       game.brush.y = clamp(mouseWorld.y, -SHEET.halfWidth, SHEET.halfWidth);
     }
   },
   onPress(pointer) {
-    mouseWorld = screenToWorld(view, pointer.x, pointer.y);
+    mouseWorld = pointerToWorld(pointer);
     updateAimFromMouse();
+    // Touch: first drag only aims; lift to lock, then hold to charge.
+    if (pointer.type === 'touch' && game.phase === 'aim' && !game.touchAimLocked) {
+      touchAiming = true;
+      game.hint = 'Drag to aim, lift to lock the line.';
+      return;
+    }
     pressAction();
   },
-  onRelease() {
+  onRelease(pointer) {
+    if (touchAiming) {
+      touchAiming = false;
+      game.touchAimLocked = true;
+      game.hint = 'Line locked — press and hold to charge, release to throw.';
+      return;
+    }
     releaseAction();
   },
   onKeyDown(key) {
@@ -376,6 +488,26 @@ document.getElementById('restart-button').addEventListener('click', () => {
   hideHelp();
   newMatch();
 });
+for (const button of document.querySelectorAll('#difficulty-row button')) {
+  button.addEventListener('click', () => {
+    audio.ensureStarted();
+    game.difficulty = button.dataset.difficulty;
+    // Apply at once before a throw / between ends; mid-slide it waits for
+    // the next throw so a stone never changes ice under itself.
+    if (['aim', 'charging', 'banner', 'over'].includes(game.phase)) {
+      game.ice = DIFFICULTIES[game.difficulty];
+    }
+    game.feedback = `Difficulty: ${DIFFICULTIES[game.difficulty].name} — ${DIFFICULTIES[game.difficulty].blurb}.`;
+  });
+}
+function nudgeCurl(delta) {
+  audio.ensureStarted();
+  if (game.phase === 'aim' || game.phase === 'charging') {
+    game.spin = clamp(game.spin + delta, -1, 1);
+  }
+}
+document.getElementById('curl-left').addEventListener('click', () => nudgeCurl(-0.2));
+document.getElementById('curl-right').addEventListener('click', () => nudgeCurl(0.2));
 
 // ---------------------------------------------------------------- render
 function currentPrediction() {
@@ -384,15 +516,49 @@ function currentPrediction() {
     (game.phase === 'shot' && game.shotMode === 'aim');
   if (!aiming || !game.activeStone) return null;
   const previewPower = game.power > 3 ? game.power : 52;
-  return simulatePath({
+  const prediction = simulatePath({
     x: SHEET.releaseX, y: 0,
     angle: game.aimAngle, power: previewPower, spin: game.spin,
-  }, game.stones.filter((s) => s !== game.activeStone));
+  }, game.stones.filter((s) => s !== game.activeStone), game.ice);
+  game.shotType = shotTypeFor(prediction);
+  return prediction;
+}
+
+// Automatic shot callout from where the preview says the stone will go.
+function shotTypeFor(prediction) {
+  const active = game.activeStone;
+  if (!active) return 'DRAW';
+  if (prediction.hitStone) {
+    const target = prediction.hitStone;
+    if (target.team !== active.team && isInFreeGuardZone(target) &&
+        game.thrown.amber + game.thrown.aurora < 4) return 'FGZ — PROTECTED';
+    if (target.team === active.team) return 'FREEZE / TAP';
+    return isInFreeGuardZone(target) ? 'PEEL THE GUARD' : 'TAKEOUT';
+  }
+  const rest = { x: prediction.restX, y: prediction.restY, inPlay: true };
+  if (distanceToButton(rest) <= SHEET.houseRadius) return 'DRAW';
+  if (isInFreeGuardZone(rest)) return 'GUARD';
+  if (rest.x < SHEET.guardZoneX) return 'TOO SOFT — HOGGED';
+  if (rest.x > SHEET.backLineX) return 'THROUGH THE HOUSE';
+  return 'DRAW WEIGHT';
 }
 
 function render() {
   const dpr = Number(canvas.dataset.dpr || 1);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  // Camera: last-stone zoom toward the house + impact shake, canvas only.
+  const zoom = game.cameraZoom || 1;
+  const housePx = worldToScreen(view, SHEET.houseX, 0);
+  view.zoom = zoom;
+  view.zoomCx = housePx.x;
+  view.zoomCy = housePx.y;
+  if (zoom !== 1 || game.shake > 0) {
+    const shakePx = game.shake * game.shake * 7;
+    ctx.translate(housePx.x + (Math.random() - 0.5) * 2 * shakePx,
+                  housePx.y + (Math.random() - 0.5) * 2 * shakePx);
+    ctx.scale(zoom, zoom);
+    ctx.translate(-housePx.x, -housePx.y);
+  }
   renderSheet(ctx, view, game);
   renderStones(ctx, view, game, currentPrediction());
   updateHud(hud, game);
@@ -403,7 +569,14 @@ let accumulator = 0;
 function frame(now) {
   const elapsed = Math.min(0.05, (now - lastTimestamp) / 1000);
   lastTimestamp = now;
-  accumulator += elapsed;
+  let timeScale = 1;
+  if (game.hitStop > 0) {
+    game.hitStop -= elapsed;
+    timeScale = 0.06; // frozen beat on hard contact, sweep input still live
+  } else if (game.drama > 0.4 && game.activeStone && game.activeStone.x > 20.5) {
+    timeScale = 0.62; // last stone glides into the house in slow motion
+  }
+  accumulator += elapsed * timeScale;
   while (accumulator >= PHYSICS.fixedStep) {
     tick(PHYSICS.fixedStep);
     accumulator -= PHYSICS.fixedStep;
@@ -415,7 +588,7 @@ function frame(now) {
 // ------------------------------------------------------------------ boot
 resize();
 const shotName = new URLSearchParams(window.location.search).get('shot');
-if (['cover', 'aim', 'sweep', 'house'].includes(shotName)) {
+if (['cover', 'aim', 'sweep', 'house', 'impact-before', 'impact', 'impact-after'].includes(shotName)) {
   applyScreenshotScene(game, shotName);
 } else {
   game.feedback = 'Aurora holds the hammer — you throw first.';

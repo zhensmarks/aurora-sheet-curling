@@ -1,7 +1,7 @@
 // DOM HUD: scoreboard table, hammer badge, stones-remaining pips,
 // weight meter, curl notches, feedback line, and banners.
 
-import { MATCH, TEAMS } from './config.js';
+import { MATCH, TEAMS, DIFFICULTIES } from './config.js';
 import {
   totalScore, currentThrower, stonesRemaining, teamName,
 } from './game-state.js';
@@ -22,6 +22,12 @@ export function collectHud() {
     hint: byId('hint'),
     shotCall: byId('shot-call'),
     soundButton: byId('sound-button'),
+    shotCallout: byId('shot-callout'),
+    difficultyButtons: [...document.querySelectorAll('#difficulty-row button')],
+    difficultyBlurb: byId('difficulty-blurb'),
+    statsLine: byId('stats-line'),
+    shotHistory: byId('shot-history'),
+    historyCache: '',
     rows: { amber: byId('row-amber'), aurora: byId('row-aurora') },
     pips: { amber: byId('pips-amber'), aurora: byId('pips-aurora') },
     notchEls: [],
@@ -102,6 +108,43 @@ export function updateHud(hud, game) {
     notch.classList.toggle('lit-up', offset < 0 && offset >= lit);
     notch.classList.toggle('lit-down', offset > 0 && offset <= lit);
   });
+
+  // Automatic shot callout chip over the sheet.
+  const callout = game.lastStone && (game.phase === 'sliding' || game.phase === 'shot')
+    ? 'LAST STONE OF THE END'
+    : `SHOT CALL · ${game.shotType}`;
+  if (hud.shotCallout.textContent !== callout) hud.shotCallout.textContent = callout;
+  hud.shotCallout.classList.toggle('warn', game.shotType.includes('PROTECTED'));
+  hud.shotCallout.classList.toggle('drama',
+    game.lastStone && (game.phase === 'sliding' || game.phase === 'shot'));
+
+  for (const button of hud.difficultyButtons) {
+    button.classList.toggle('selected', button.dataset.difficulty === game.difficulty);
+  }
+  const blurb = DIFFICULTIES[game.difficulty].blurb +
+    (game.ice.id !== game.difficulty ? ' · applies next throw' : '');
+  if (hud.difficultyBlurb.textContent !== blurb) hud.difficultyBlurb.textContent = blurb;
+
+  const a = game.stats.amber;
+  const u = game.stats.aurora;
+  hud.statsLine.textContent = a.shots + u.shots === 0
+    ? 'No stones thrown yet.'
+    : `Amber: ${a.inHouse} in house · ${a.takeouts} takeouts · ${a.guards} guards` +
+      ` — Aurora: ${u.inHouse} in house · ${u.takeouts} takeouts · ${u.guards} guards`;
+  const historyKey = game.history.join('|');
+  if (historyKey !== hud.historyCache) {
+    hud.historyCache = historyKey;
+    hud.shotHistory.innerHTML = '';
+    for (const entry of game.history.slice(-5)) {
+      const li = document.createElement('li');
+      const bold = document.createElement('b');
+      bold.textContent = entry.split(' — ')[0];
+      li.appendChild(bold);
+      li.appendChild(document.createTextNode(
+        entry.includes(' — ') ? ` — ${entry.split(' — ').slice(1).join(' — ')}` : ''));
+      hud.shotHistory.appendChild(li);
+    }
+  }
 
   hud.feedback.textContent = game.feedback;
   hud.hint.textContent = game.hint;
