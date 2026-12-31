@@ -254,3 +254,80 @@ button:active { transform: translateY(1px); }
   .brand h1 { font-size: 15px; letter-spacing: 1.4px; }
   #banner { font-size: 16px; max-width: 94%; white-space: normal; }
 }
+
+/* ---------- v3: campaign ladder menu, ice chip, compact panel ---------- */
+#ice-label { color: #bae6fd; }
+#menu-overlay {
+  position: absolute; inset: 0; z-index: 9; overflow: auto;
+  padding: 20px 26px; background: rgba(4, 20, 33, 0.88);
+  backdrop-filter: blur(2px);
+}
+.menu-head {
+  display: flex; justify-content: space-between; align-items: flex-start;
+  gap: 18px; flex-wrap: wrap; margin-bottom: 14px;
+}
+#menu-overlay h2 { font-size: 24px; letter-spacing: 2.5px; color: #5eead4; }
+#campaign-summary { font-size: 13.5px; color: #a5e8e2; margin-top: 4px; }
+.menu-options { display: flex; flex-direction: column; gap: 7px; }
+.option-row { display: flex; align-items: center; gap: 6px; }
+.option-row span {
+  width: 52px; font-size: 11px; font-weight: 800; letter-spacing: 1.6px;
+  color: #8fd3da; text-align: right;
+}
+.option-row button { padding: 6px 12px; font-size: 12.5px; }
+.option-row button.selected, .rival-card.selected {
+  border-color: #5eead4; color: #ffffff;
+  background: linear-gradient(180deg, rgba(13,148,136,0.85), rgba(15,118,110,0.85));
+  box-shadow: 0 0 14px rgba(45, 212, 191, 0.45);
+}
+#rival-list {
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px;
+}
+.rival-card {
+  text-align: left; padding: 12px 14px; border-radius: 12px; line-height: 1.4;
+  background: rgba(10, 42, 63, 0.92);
+}
+.rival-card .rival-top {
+  display: flex; justify-content: space-between; align-items: baseline; gap: 8px;
+}
+.rival-card .rival-name { font-size: 17px; font-weight: 800; letter-spacing: 0.4px; }
+.rival-card .rival-badge {
+  font-size: 10px; font-weight: 800; letter-spacing: 1px; padding: 2px 7px;
+  border-radius: 999px; background: rgba(252, 211, 77, 0.2); color: #fcd34d;
+  white-space: nowrap;
+}
+.rival-card .rival-title { font-size: 12px; font-weight: 700; color: #a5e8e2; }
+.rival-card .rival-style { font-size: 12.5px; color: #d9f2f2; margin-top: 5px; }
+.rival-card .rival-quote { font-size: 12px; font-style: italic; color: #9fd8dc; margin-top: 5px; }
+.rival-card .rival-format { font-size: 11.5px; font-weight: 700; color: #fcd34d; margin-top: 7px; }
+.rival-card.locked { opacity: 0.52; cursor: not-allowed; }
+.menu-actions {
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 16px;
+}
+#start-campaign-button {
+  padding: 11px 22px; font-size: 15px; color: #06281f;
+  background: linear-gradient(180deg, #5eead4, #14b8a6); border-color: #99f6e4;
+}
+#quick-match-button { padding: 11px 18px; font-size: 14px; }
+.menu-note { font-size: 12.5px; color: #9fd8dc; }
+#rival-line, #ice-line { font-size: 12.8px; line-height: 1.5; color: #d9f2f2; }
+#ice-line { color: #bae6fd; margin-top: 4px; }
+.panel-section { margin-top: 13px; }
+#side-panel { width: 288px; }
+@media (max-width: 980px) {
+  #rival-list { grid-template-columns: 1fr; }
+  #side-panel { width: auto; }
+}
+
+/* Scoreboard must fit 8 end columns + Total without clipping. */
+#side-panel { width: 300px; padding: 14px 13px; }
+#score-table { font-size: 13px; }
+#score-table th, #score-table td { padding: 6px 1.5px; }
+#score-table td:first-child { padding-right: 4px; }
+#score-table .total-cell { font-size: 17px; padding-left: 5px; }
+.hammer-badge { font-size: 8px; padding: 2px 3px; margin-left: 3px; letter-spacing: 0.4px; }
+.team-dot { margin-right: 5px; }
+#match-status span { padding: 5px 9px; font-size: 12.5px; }
+.brand h1 { font-size: 18px; }
+.top-actions button { padding: 7px 10px; }
+@media (max-width: 980px) { #side-panel { width: auto; } }

@@ -14,17 +14,19 @@
       <div class="brand-mark" aria-hidden="true"></div>
       <div>
         <h1>AURORA SHEET CURLING</h1>
-        <p>Four ends under the northern lights</p>
+        <p>Campaign ladder · changing ice · northern lights</p>
       </div>
     </div>
     <div id="match-status" aria-live="polite">
       <span id="end-label">End 1 / 4</span>
       <span id="hammer-label">Hammer: Amber</span>
       <span id="turn-label">Amber to throw</span>
+      <span id="ice-label">Ice: Keen &amp; Glassy</span>
     </div>
     <div class="top-actions">
       <button id="help-button" type="button" title="Help (H)">? Help</button>
       <button id="sound-button" type="button" title="Sound (M)">Sound: On</button>
+      <button id="ladder-button" type="button" title="Campaign ladder (L)">Ladder</button>
       <button id="restart-button" type="button" title="Restart match (R)">Restart</button>
     </div>
   </header>
@@ -35,10 +37,44 @@
         <canvas id="game-canvas" width="960" height="540" aria-label="Curling sheet"></canvas>
         <div id="banner" class="hidden" aria-live="polite"></div>
         <div id="shot-callout" aria-live="polite">SHOT CALL · DRAW</div>
+        <div id="menu-overlay" class="hidden" role="dialog" aria-label="Campaign ladder">
+          <div class="menu-head">
+            <div>
+              <h2>CAMPAIGN LADDER</h2>
+              <p id="campaign-summary">Beat each skip to unlock the next.</p>
+            </div>
+            <div class="menu-options">
+              <div class="option-row" role="group" aria-label="Ends">
+                <span>Ends</span>
+                <button type="button" data-ends="4">4 ends</button>
+                <button type="button" data-ends="8">8 ends</button>
+              </div>
+              <div class="option-row" role="group" aria-label="Stones per end">
+                <span>Stones</span>
+                <button type="button" data-stones="6">6 / end</button>
+                <button type="button" data-stones="8">8 / end</button>
+              </div>
+            </div>
+          </div>
+          <div id="rival-list"></div>
+          <div class="menu-actions">
+            <button id="start-campaign-button" type="button">Play selected skip</button>
+            <button id="quick-match-button" type="button">Quick match vs Aurora</button>
+            <span class="menu-note">Ice changes every end — watch the announcement. Progress saves on this device.</span>
+          </div>
+        </div>
         <div id="help-overlay" class="hidden" role="dialog" aria-label="How to play">
           <h2>How to play</h2>
-          <p>You are <strong class="amber-text">Amber</strong>. The <strong class="teal-text">Aurora</strong> skip throws against you.
-             Four ends, six stones each per end, alternating throws. The hammer team throws last.</p>
+          <p>You are <strong class="amber-text">Amber</strong>. Climb the <strong>campaign ladder</strong>:
+             six named rival skips — a draw master, a guardwall, a takeout hammer, a freezer,
+             a tactician and the Aurora Champion — each calling the game their own way.
+             Beat one to unlock the next; progress saves on this device. Matches run
+             4 or 8 ends with 6 or 8 stones each per end (pick on the ladder screen, <b>L</b>),
+             alternating throws. The hammer team throws last.</p>
+          <p><strong>Changing ice:</strong> every end announces a new ice condition — keen and glassy,
+             heavy frost, big-curl night, patchy frost (pale ovals grab your stone: sweep through
+             them), straight and slow, or the slick Aurora Run. It really changes friction and curl,
+             for you and for the rival skip.</p>
           <ul>
             <li><b>Mouse</b> — aim. The dotted line predicts the curling path.</li>
             <li><b>Hold mouse / Space, release</b> — charge the weight and throw.</li>
@@ -47,7 +83,7 @@
             <li><b>Hold mouse / Space while your stone slides</b> — sweep! Sweeping reduces
                 friction, straightens the line, and leaves a glossy trail. Move the mouse
                 to place the brush.</li>
-            <li><b>R</b> restart &nbsp; <b>M</b> mute &nbsp; <b>H</b> help</li>
+            <li><b>L</b> campaign ladder &nbsp; <b>R</b> restart &nbsp; <b>M</b> mute &nbsp; <b>H</b> help</li>
             <li><b>Touch</b> — drag to aim, lift, then press-and-hold to charge and
                 release to throw. Hold while your stone slides to sweep. The
                 on-screen curl buttons set spin.</li>
@@ -62,7 +98,7 @@
              in the amber zone in front of the house cannot be removed — knock it out and
              the stones are restored and your stone is removed instead. The team that does
              not score gets the hammer next end; a blank end
-             keeps the hammer. Tied after four ends? One extra end decides it.</p>
+             keeps the hammer. Tied after the last end? One extra end decides it. Rival skips also freeze onto your shot stone, raise their own guards into the house, and peel yours away late — guard accordingly.</p>
           <button id="help-close" type="button">Back to the ice</button>
         </div>
       </div>
@@ -111,7 +147,7 @@
             <td class="total-cell">0</td>
           </tr>
           <tr id="row-aurora">
-            <td><span class="team-dot teal-dot"></span>Aurora <span class="hammer-badge hidden">HAMMER</span></td>
+            <td><span class="team-dot teal-dot"></span><span id="rival-name">Aurora</span> <span class="hammer-badge hidden">HAMMER</span></td>
             <td class="end-cell">–</td><td class="end-cell">–</td>
             <td class="end-cell">–</td><td class="end-cell">–</td>
             <td class="total-cell">0</td>
@@ -122,7 +158,7 @@
       <div class="panel-section">
         <h3>STONES REMAINING</h3>
         <div class="stones-row"><span class="stones-name amber-text">Amber</span><span id="pips-amber" class="pips"></span></div>
-        <div class="stones-row"><span class="stones-name teal-text">Aurora</span><span id="pips-aurora" class="pips"></span></div>
+        <div class="stones-row"><span class="stones-name teal-text" id="rival-pips-name">Aurora</span><span id="pips-aurora" class="pips"></span></div>
       </div>
 
       <div class="panel-section">
@@ -130,11 +166,10 @@
         <p id="shot-call">Draw to the button and take the hammer home.</p>
       </div>
 
-      <div class="panel-section controls-summary">
-        <h3>CONTROLS</h3>
-        <p><b>Mouse / touch drag</b> aim &nbsp; <b>Hold + release</b> throw</p>
-        <p><b>A / D</b> or curl buttons &nbsp; <b>Hold sliding</b> sweep</p>
-        <p><b>H</b> help &nbsp; <b>M</b> mute &nbsp; <b>R</b> restart</p>
+      <div class="panel-section">
+        <h3>RIVAL SKIP · ICE</h3>
+        <p id="rival-line">Quick match vs Aurora.</p>
+        <p id="ice-line">Ice changes every end.</p>
       </div>
 
       <div class="panel-section">

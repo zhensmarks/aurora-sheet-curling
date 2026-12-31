@@ -1,7 +1,7 @@
 // DOM HUD: scoreboard table, hammer badge, stones-remaining pips,
 // weight meter, curl notches, feedback line, and banners.
 
-import { MATCH, TEAMS, DIFFICULTIES } from './config.js';
+import { TEAMS, DIFFICULTIES } from './config.js';
 import {
   totalScore, currentThrower, stonesRemaining, teamName,
 } from './game-state.js';
@@ -23,6 +23,13 @@ export function collectHud() {
     shotCall: byId('shot-call'),
     soundButton: byId('sound-button'),
     shotCallout: byId('shot-callout'),
+    iceLabel: byId('ice-label'),
+    rivalName: byId('rival-name'),
+    rivalPipsName: byId('rival-pips-name'),
+    rivalLine: byId('rival-line'),
+    iceLine: byId('ice-line'),
+    scoreTable: byId('score-table'),
+    tableEnds: 0,
     difficultyButtons: [...document.querySelectorAll('#difficulty-row button')],
     difficultyBlurb: byId('difficulty-blurb'),
     statsLine: byId('stats-line'),
@@ -42,7 +49,7 @@ export function buildHud(hud) {
     hud.notchEls.push(notch);
   }
   for (const team of ['amber', 'aurora']) {
-    for (let i = 0; i < MATCH.stonesPerEnd; i++) {
+    for (let i = 0; i < 8; i++) {
       const pip = document.createElement('span');
       pip.className = `pip ${team}-pip`;
       hud.pips[team].appendChild(pip);
@@ -69,16 +76,53 @@ function powerDescription(game) {
   return `${power} · ${zone}`;
 }
 
+// The scoreboard grows with the match: 4 or 8 end columns, rebuilt
+// only when the chosen match length changes.
+function rebuildScoreTable(hud, endsTotal) {
+  hud.tableEnds = endsTotal;
+  const head = hud.scoreTable.querySelector('thead tr');
+  head.innerHTML = '<th>Team</th>' +
+    Array.from({ length: endsTotal }, (_, i) => `<th>${i + 1}</th>`).join('') +
+    '<th>Total</th>';
+  for (const team of ['amber', 'aurora']) {
+    const row = hud.rows[team];
+    row.querySelectorAll('.end-cell, .total-cell').forEach((c) => c.remove());
+    for (let i = 0; i < endsTotal; i++) {
+      const td = document.createElement('td');
+      td.className = 'end-cell';
+      td.textContent = '–';
+      row.appendChild(td);
+    }
+    const total = document.createElement('td');
+    total.className = 'total-cell';
+    total.textContent = '0';
+    row.appendChild(total);
+  }
+}
+
 export function updateHud(hud, game) {
-  const extra = game.end > MATCH.ends;
+  if (hud.tableEnds !== game.endsTotal) rebuildScoreTable(hud, game.endsTotal);
+  const extra = game.end > game.endsTotal;
   hud.endLabel.textContent = extra
-    ? `Extra end ${game.end}` : `End ${game.end} / ${MATCH.ends}`;
-  hud.hammerLabel.textContent = `Hammer: ${teamName(game.hammer)}`;
+    ? `Extra end ${game.end}` : `End ${game.end} / ${game.endsTotal}`;
+  hud.hammerLabel.textContent = `Hammer: ${teamName(game.hammer, game)}`;
+  hud.iceLabel.textContent =
+    `${game.iceCondition.icon} Ice: ${game.iceCondition.name}`;
+  const rivalLabel = game.rival ? game.rival.name : 'Aurora';
+  if (hud.rivalName.textContent !== rivalLabel) {
+    hud.rivalName.textContent = rivalLabel;
+    hud.rivalPipsName.textContent = rivalLabel;
+  }
+  hud.rivalLine.textContent = game.rival
+    ? `${game.rival.name} · ${game.rival.title} — ${game.rival.style}`
+    : 'Quick match vs Aurora — press L for the campaign ladder.';
+  hud.iceLine.textContent =
+    `${game.iceCondition.icon} ${game.iceCondition.name}: ${game.iceCondition.blurb}`;
 
   const thrower = currentThrower(game);
   hud.turnLabel.textContent = game.phase === 'over'
     ? 'Match complete'
-    : thrower ? `${teamName(thrower)} to throw` : 'End complete';
+    : thrower ? `${teamName(thrower, game)} to throw` : 'End complete';
 
   for (const team of ['amber', 'aurora']) {
     const row = hud.rows[team];
@@ -94,6 +138,7 @@ export function updateHud(hud, game) {
     const remaining = stonesRemaining(game, team);
     [...hud.pips[team].children].forEach((pip, i) => {
       pip.classList.toggle('spent', i >= remaining);
+      pip.classList.toggle('hidden', i >= game.stonesPerEnd);
     });
   }
 
@@ -130,7 +175,7 @@ export function updateHud(hud, game) {
   hud.statsLine.textContent = a.shots + u.shots === 0
     ? 'No stones thrown yet.'
     : `Amber: ${a.inHouse} in house · ${a.takeouts} takeouts · ${a.guards} guards` +
-      ` — Aurora: ${u.inHouse} in house · ${u.takeouts} takeouts · ${u.guards} guards`;
+      ` — ${rivalLabel}: ${u.inHouse} in house · ${u.takeouts} takeouts · ${u.guards} guards`;
   const historyKey = game.history.join('|');
   if (historyKey !== hud.historyCache) {
     hud.historyCache = historyKey;

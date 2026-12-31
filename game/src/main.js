@@ -2,7 +2,14 @@
 // fixed-step game loop. Rendering, physics, AI, audio, and HUD each live
 // in their own module; this file wires them together.
 
-import { SHEET, MATCH, PHYSICS, DIFFICULTIES, clamp } from './config.js';
+import { SHEET, PHYSICS, DIFFICULTIES, clamp } from './config.js';
+import {
+  RIVAL_SKIPS, rivalById, isRivalUnlocked, nextRivalId,
+  loadCampaignProgress, recordCampaignResult, campaignSummary,
+} from './campaign.js';
+import {
+  iceConditionForEnd, buildIceEnv, describeIce,
+} from './ice-conditions.js';
 import {
   createMatch, makeStone, resetEnd, currentThrower, endIsComplete,
   applyEndScore, matchWinner, resolveStoppedStones, isOutOfPlay,
@@ -29,6 +36,10 @@ buildHud(hud);
 const helpOverlay = document.getElementById('help-overlay');
 
 let game = createMatch();
+let campaignProgress = loadCampaignProgress();
+let selectedRivalId = nextRivalId(campaignProgress);
+let selectedEnds = rivalById(selectedRivalId).ends;
+let selectedStones = rivalById(selectedRivalId).stones;
 let view = computeView(960, 540);
 let mouseWorld = { x: SHEET.houseX, y: 0 };
 let currentTrail = null;
@@ -47,22 +58,106 @@ function resize() {
 }
 window.addEventListener('resize', resize);
 
-function newMatch() {
+// Start a match: a campaign rival (named skip, ladder progress) or a
+// quick match vs Aurora, at the chosen length. Ice for end 1 is drawn
+// from the match seed and announced before the first stone.
+function newMatch({ mode = 'quick', rival = null, ends = 4, stones = 6 } = {}) {
   const muted = game.muted;
   const difficulty = game.difficulty;
-  game = createMatch();
+  const iceSeed = Math.floor(Math.random() * 6);
+  game = createMatch({
+    mode, rival, ends, stones, difficulty, iceSeed,
+    iceCondition: iceConditionForEnd(1, iceSeed),
+  });
   game.muted = muted;
-  game.difficulty = difficulty;
-  game.ice = DIFFICULTIES[difficulty];
   audio.setMuted(muted);
   currentTrail = null;
-  game.feedback = 'Aurora holds the hammer — you throw first.';
+  hideMenu();
+  game.feedback = rival
+    ? `${rival.name} · ${rival.title} holds the hammer — you throw first. ${describeIce(game.iceCondition)}`
+    : `Aurora holds the hammer — you throw first. ${describeIce(game.iceCondition)}`;
   beginTurn();
+}
+
+function rematch() {
+  newMatch({
+    mode: game.mode, rival: game.rival,
+    ends: game.endsTotal, stones: game.stonesPerEnd,
+  });
+}
+
+function startCampaignMatch() {
+  const rival = rivalById(selectedRivalId);
+  if (!isRivalUnlocked(campaignProgress, rival.id)) return;
+  newMatch({ mode: 'campaign', rival, ends: selectedEnds, stones: selectedStones });
+}
+
+function startQuickMatch() {
+  newMatch({ mode: 'quick', ends: selectedEnds, stones: selectedStones });
+}
+
+// ---------------------------------------------------------- ladder menu
+const menuOverlay = document.getElementById('menu-overlay');
+const rivalList = document.getElementById('rival-list');
+
+function renderCampaignMenu() {
+  document.getElementById('campaign-summary').textContent =
+    `${campaignSummary(campaignProgress)} · Next: ${rivalById(nextRivalId(campaignProgress)).name}`;
+  rivalList.innerHTML = '';
+  RIVAL_SKIPS.forEach((rival, i) => {
+    const unlocked = isRivalUnlocked(campaignProgress, rival.id);
+    const beaten = campaignProgress.beaten.includes(rival.id);
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.className = 'rival-card' +
+      (rival.id === selectedRivalId ? ' selected' : '') +
+      (unlocked ? '' : ' locked');
+    card.dataset.rival = rival.id;
+    const badge = beaten ? '✓ BEATEN' : unlocked ? `SKIP ${i + 1}` : '🔒 LOCKED';
+    card.innerHTML =
+      `<span class="rival-top"><span class="rival-name" style="color:${rival.accent}">` +
+      `${i + 1}. ${rival.name}</span><span class="rival-badge">${badge}</span></span>` +
+      `<span class="rival-title">${rival.title}</span>` +
+      `<span class="rival-style" style="display:block">${rival.style}</span>` +
+      `<span class="rival-quote" style="display:block">“${rival.quote}”</span>` +
+      `<span class="rival-format" style="display:block">${rival.ends} ends · ${rival.stones} stones/end</span>`;
+    card.addEventListener('click', () => {
+      audio.ensureStarted();
+      if (!unlocked) {
+        game.feedback = `${rival.name} is locked — beat ${RIVAL_SKIPS[i - 1].name} first.`;
+        return;
+      }
+      selectedRivalId = rival.id;
+      selectedEnds = rival.ends;
+      selectedStones = rival.stones;
+      renderCampaignMenu();
+    });
+    card.addEventListener('dblclick', () => {
+      if (unlocked) startCampaignMatch();
+    });
+    rivalList.appendChild(card);
+  });
+  for (const b of document.querySelectorAll('[data-ends]')) {
+    b.classList.toggle('selected', Number(b.dataset.ends) === selectedEnds);
+  }
+  for (const b of document.querySelectorAll('[data-stones]')) {
+    b.classList.toggle('selected', Number(b.dataset.stones) === selectedStones);
+  }
+}
+
+function showMenu() {
+  game.phase = 'menu';
+  renderCampaignMenu();
+  menuOverlay.classList.remove('hidden');
+}
+
+function hideMenu() {
+  menuOverlay.classList.add('hidden');
 }
 
 // ------------------------------------------------------------- turn flow
 function beginTurn() {
-  game.ice = DIFFICULTIES[game.difficulty]; // difficulty applies from this throw
+  game.ice = buildIceEnv(DIFFICULTIES[game.difficulty], game.iceCondition, game.iceSeed, game.end);
   game.lastStone = false;
   game.touchAimLocked = false;
   const thrower = currentThrower(game);
@@ -88,7 +183,7 @@ function beginTurn() {
     game.aiTimer = 1.5;
     game.aimAngle = game.aiPlan.angle;
     game.spin = game.aiPlan.spin;
-    game.hint = 'Aurora is in the hack…';
+    game.hint = `${game.rival ? game.rival.name : 'Aurora'} is in the hack…`;
     game.shotCall = game.aiPlan.label;
   }
 }
@@ -107,23 +202,23 @@ function throwStone(power) {
   game.preShot = game.stones
     .filter((s) => s !== stone)
     .map((s) => ({ stone: s, x: s.x, y: s.y, inPlay: s.inPlay, spin: s.spin, rotation: s.rotation }));
-  game.lastStone = game.deliveredBeforeShot === MATCH.stonesPerEnd * 2 - 1;
+  game.lastStone = game.deliveredBeforeShot === game.stonesPerEnd * 2 - 1;
   game.thrown[stone.team] += 1;
   game.removedThisShot = [];
   game.phase = 'sliding';
   game.sweeping = false;
   currentTrail = null;
-  if (stone.team === 'aurora') game.feedback = game.aiPlan.label;
+  if (stone.team === 'aurora' && game.aiPlan) game.feedback = game.aiPlan.label;
   game.hint = game.lastStone
     ? 'Last stone of the end — hold to sweep it home.'
     : stone.team === 'amber'
       ? 'Hold mouse or Space to sweep — move the mouse to place the brush.'
-      : 'Aurora delivers… watch the line.';
+      : `${game.rival ? game.rival.name : 'Aurora'} delivers… watch the line.`;
   audio.whoosh();
 }
 
 function classifyShot(stone, removed) {
-  const name = teamName(stone.team);
+  const name = teamName(stone.team, game);
   const hogged = removed.some((r) => r.stone === stone && r.reason === 'hogged');
   const out = removed.some((r) => r.stone === stone && r.reason === 'out');
   const tookOut = removed.some((r) => r.stone.team !== stone.team);
@@ -164,7 +259,7 @@ function recordShot(stone, forcedKind, removed) {
   } else if (stone.inPlay && isInHouse(stone)) {
     stats.inHouse += 1;
   }
-  game.history.push(`E${game.end} ${teamName(stone.team)} — ${kind}`);
+  game.history.push(`E${game.end} ${teamName(stone.team, game)} — ${kind}`);
   if (game.history.length > 24) game.history.shift();
 }
 
@@ -190,7 +285,7 @@ function finishShot() {
       }
       stone.inPlay = false;
       game.feedback =
-        `Free guard zone! The guard is restored and ${teamName(stone.team)}'s stone is removed.`;
+        `Free guard zone! The guard is restored and ${teamName(stone.team, game)}'s stone is removed.`;
       recordShot(stone, 'FGZ foul', removed);
       audio.lowThud();
     } else {
@@ -213,15 +308,15 @@ function finishEnd() {
   game.bannerTimer = 3.8;
   if (result.team) {
     game.banner = {
-      title: `${teamName(result.team)} scores ${result.points}`,
-      sub: `End ${game.end} complete — ${teamName(game.hammer)} takes the hammer`,
+      title: `${teamName(result.team, game)} scores ${result.points}`,
+      sub: `End ${game.end} complete — ${teamName(game.hammer, game)} takes the hammer · next ice: ${iceConditionForEnd(game.end + 1, game.iceSeed).name}`,
     };
-    game.feedback = `${teamName(result.team)} takes ${result.points} from end ${game.end}.`;
+    game.feedback = `${teamName(result.team, game)} takes ${result.points} from end ${game.end}.`;
     audio.chime(result.points);
   } else {
     game.banner = {
       title: 'Blank end',
-      sub: `No score — ${teamName(game.hammer)} keeps the hammer`,
+      sub: `No score — ${teamName(game.hammer, game)} keeps the hammer · next ice: ${iceConditionForEnd(game.end + 1, game.iceSeed).name}`,
     };
     game.feedback = 'Nobody in the house. A blank end.';
   }
@@ -231,27 +326,49 @@ function finishEnd() {
 function advanceAfterBanner() {
   game.banner = null;
   const winner = matchWinner(game);
-  const regulationDone = game.end >= MATCH.ends;
+  const regulationDone = game.end >= game.endsTotal;
   if (regulationDone && winner) {
     game.phase = 'over';
+    let ladderNote = '';
+    if (game.mode === 'campaign' && game.rival && !game.campaignRecorded) {
+      game.campaignRecorded = true;
+      const change = recordCampaignResult(
+        campaignProgress, game.rival.id, winner === 'amber');
+      if (change.champion) ladderNote = ' · 🏆 Aurora Champion — ladder complete!';
+      else if (change.unlockedRival) {
+        ladderNote = ` · 🔓 ${change.unlockedRival.name} unlocked on the ladder!`;
+        selectedRivalId = change.unlockedRival.id;
+        selectedEnds = change.unlockedRival.ends;
+        selectedStones = change.unlockedRival.stones;
+      } else if (winner !== 'amber') {
+        ladderNote = ` · ${game.rival.name} keeps the rung — rematch with R.`;
+      }
+    }
     game.banner = {
-      title: `${teamName(winner)} wins the match`,
+      title: `${teamName(winner, game)} wins the match`,
       sub: `Amber ${game.stats.amber.inHouse} in house/${game.stats.amber.takeouts} takeouts · ` +
-        `Aurora ${game.stats.aurora.inHouse}/${game.stats.aurora.takeouts} — R to play again`,
+        `${teamName('aurora', game)} ${game.stats.aurora.inHouse}/${game.stats.aurora.takeouts}` +
+        `${ladderNote} — L ladder · R rematch`,
     };
     game.feedback = winner === 'amber'
-      ? 'You take the match under the aurora. Beautiful curling.'
-      : 'Aurora takes the match. The ice will remember.';
-    game.hint = 'Press R or the Restart button to play again.';
+      ? (game.rival
+        ? `You beat ${game.rival.name} under the aurora.${ladderNote}`
+        : 'You take the match under the aurora. Beautiful curling.')
+      : `${teamName('aurora', game)} takes the match. The ice will remember.`;
+    game.hint = 'Press L for the campaign ladder, or R for a rematch.';
     game.shotCall = 'Final score is on the board.';
     audio.chime(3);
     return;
   }
   game.end += 1;
   resetEnd(game);
+  // Changing ice: a new named condition every end, announced up front.
+  game.iceCondition = iceConditionForEnd(game.end, game.iceSeed);
+  game.ice = buildIceEnv(DIFFICULTIES[game.difficulty],
+    game.iceCondition, game.iceSeed, game.end);
   game.feedback = regulationDone
-    ? 'Tied after four ends — one extra end decides it.'
-    : `End ${game.end}. ${teamName(game.hammer)} holds the hammer.`;
+    ? `Tied after ${game.endsTotal} ends — one extra end decides it. ${describeIce(game.iceCondition)}`
+    : `End ${game.end}. ${teamName(game.hammer, game)} holds the hammer. ${describeIce(game.iceCondition)}`;
   beginTurn();
 }
 
@@ -384,6 +501,7 @@ function updateAimFromMouse() {
 function pressAction() {
   audio.ensureStarted();
   if (!helpOverlay.classList.contains('hidden')) return;
+  if (!menuOverlay.classList.contains('hidden')) return;
   if (game.phase === 'aim') {
     game.phase = 'charging';
     game.power = 0;
@@ -446,7 +564,8 @@ attachInput(canvas, {
     const playerAiming = game.phase === 'aim' || game.phase === 'charging';
     if (key === 'm') toggleMute();
     else if (key === 'h' || key === '?') toggleHelp();
-    else if (key === 'r') { hideHelp(); newMatch(); }
+    else if (key === 'r') { hideHelp(); rematch(); }
+    else if (key === 'l') { hideHelp(); showMenu(); }
     else if ((key === 'a' || key === 'q') && playerAiming) {
       game.spin = clamp(game.spin - 0.2, -1, 1);
     } else if ((key === 'd' || key === 'e') && playerAiming) {
@@ -457,8 +576,10 @@ attachInput(canvas, {
       game.aimAngle = clamp(game.aimAngle + 0.0035, -0.24, 0.24);
     } else if (key === ' ') {
       pressAction();
+    } else if (key === 'enter' && game.phase === 'menu') {
+      startCampaignMatch();
     } else if (key === 'enter' && game.phase === 'over') {
-      newMatch();
+      rematch();
     }
   },
   onKeyUp(key) {
@@ -486,16 +607,38 @@ document.getElementById('sound-button').addEventListener('click', toggleMute);
 document.getElementById('restart-button').addEventListener('click', () => {
   audio.ensureStarted();
   hideHelp();
-  newMatch();
+  rematch();
 });
+document.getElementById('ladder-button').addEventListener('click', () => {
+  audio.ensureStarted();
+  hideHelp();
+  showMenu();
+});
+document.getElementById('start-campaign-button')
+  .addEventListener('click', () => { audio.ensureStarted(); startCampaignMatch(); });
+document.getElementById('quick-match-button')
+  .addEventListener('click', () => { audio.ensureStarted(); startQuickMatch(); });
+for (const button of document.querySelectorAll('[data-ends]')) {
+  button.addEventListener('click', () => {
+    selectedEnds = Number(button.dataset.ends);
+    renderCampaignMenu();
+  });
+}
+for (const button of document.querySelectorAll('[data-stones]')) {
+  button.addEventListener('click', () => {
+    selectedStones = Number(button.dataset.stones);
+    renderCampaignMenu();
+  });
+}
 for (const button of document.querySelectorAll('#difficulty-row button')) {
   button.addEventListener('click', () => {
     audio.ensureStarted();
     game.difficulty = button.dataset.difficulty;
     // Apply at once before a throw / between ends; mid-slide it waits for
     // the next throw so a stone never changes ice under itself.
-    if (['aim', 'charging', 'banner', 'over'].includes(game.phase)) {
-      game.ice = DIFFICULTIES[game.difficulty];
+    if (['aim', 'charging', 'banner', 'over', 'menu'].includes(game.phase)) {
+      game.ice = buildIceEnv(DIFFICULTIES[game.difficulty],
+        game.iceCondition, game.iceSeed, game.end);
     }
     game.feedback = `Difficulty: ${DIFFICULTIES[game.difficulty].name} — ${DIFFICULTIES[game.difficulty].blurb}.`;
   });
@@ -588,11 +731,33 @@ function frame(now) {
 // ------------------------------------------------------------------ boot
 resize();
 const shotName = new URLSearchParams(window.location.search).get('shot');
-if (['cover', 'aim', 'sweep', 'house', 'impact-before', 'impact', 'impact-after'].includes(shotName)) {
+if (['cover', 'aim', 'sweep', 'house', 'campaign',
+     'impact-before', 'impact', 'impact-after'].includes(shotName)) {
   applyScreenshotScene(game, shotName);
+  if (shotName === 'campaign') {
+    // Ladder mid-climb for the screenshot: two skips beaten, third next.
+    campaignProgress = {
+      unlocked: 3, beaten: ['mina', 'bram'], wins: 2, losses: 1, champion: false,
+    };
+    selectedRivalId = 'kaito';
+    selectedEnds = 8;
+    selectedStones = 8;
+    game.phase = 'shot';
+    renderCampaignMenu();
+    menuOverlay.classList.remove('hidden');
+  }
 } else {
-  game.feedback = 'Aurora holds the hammer — you throw first.';
-  beginTurn();
+  // First screen is the campaign ladder over a live sheet; Enter or
+  // "Play selected skip" drops straight into the match.
+  // A dressed sheet behind the ladder: guards up, both teams counting.
+  for (const [team, x, y] of [
+    ['aurora', 21.4, -0.7], ['amber', 22.1, 1.6],
+    ['aurora', SHEET.houseX - 0.35, 1.05], ['amber', SHEET.houseX + 0.5, -0.95],
+    ['amber', SHEET.houseX - 1.35, -1.25], ['aurora', SHEET.houseX + 1.55, 1.15],
+  ]) game.stones.push(makeStone(team, x, y));
+  game.feedback = 'Choose your skip — the ladder awaits.';
+  game.hint = 'Beat each rival to unlock the next. Ice changes every end.';
+  showMenu();
 }
 render();
 requestAnimationFrame(frame);

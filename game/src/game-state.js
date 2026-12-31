@@ -2,6 +2,7 @@
 // removal, and end scoring. No rendering or DOM here.
 
 import { SHEET, MATCH, TEAMS, DIFFICULTIES, otherTeam } from './config.js';
+import { ICE_CONDITIONS, buildIceEnv } from './ice-conditions.js';
 import { distanceToButton, isInHouse } from './physics.js';
 
 let nextStoneId = 1;
@@ -21,7 +22,9 @@ export function makeStone(team, x, y) {
   };
 }
 
-export function createMatch() {
+export function createMatch(options = {}) {
+  const iceSeed = options.iceSeed ?? Math.floor(Math.random() * 6);
+  const iceCondition = options.iceCondition || ICE_CONDITIONS[0];
   return {
     phase: 'aim',           // aim | charging | sliding | ai-aim | banner | over | shot
     end: 1,
@@ -53,8 +56,17 @@ export function createMatch() {
     highlightScoring: false,
     coverTitle: false,
     // v2: difficulty + ice, impact FX, last-stone drama, stats/history
-    difficulty: 'club',
-    ice: DIFFICULTIES.club,
+    difficulty: options.difficulty || 'club',
+    // v3: campaign rival, match length options, changing ice per end
+    mode: options.mode || 'quick',          // campaign | quick
+    rival: options.rival || null,           // rival skip object (campaign.js)
+    endsTotal: options.ends || MATCH.ends,
+    stonesPerEnd: options.stones || MATCH.stonesPerEnd,
+    iceSeed,
+    iceCondition,
+    campaignRecorded: false,
+    ice: buildIceEnv(DIFFICULTIES[options.difficulty || 'club'],
+      iceCondition, iceSeed, 1),
     fx: [],                 // impact flashes / shockwave rings / frost residue
     hitStop: 0,
     shake: 0,
@@ -81,12 +93,12 @@ export function totalScore(game, team) {
 // team delivers the final stone.
 export function currentThrower(game) {
   const delivered = game.thrown.amber + game.thrown.aurora;
-  if (delivered >= MATCH.stonesPerEnd * 2) return null;
+  if (delivered >= game.stonesPerEnd * 2) return null;
   return delivered % 2 === 0 ? otherTeam(game.hammer) : game.hammer;
 }
 
 export function stonesRemaining(game, team) {
-  return MATCH.stonesPerEnd - game.thrown[team];
+  return game.stonesPerEnd - game.thrown[team];
 }
 
 export function endIsComplete(game) {
@@ -163,7 +175,8 @@ export function resolveStoppedStones(game) {
   return removed;
 }
 
-export function teamName(team) {
+export function teamName(team, game = null) {
+  if (team === 'aurora' && game && game.rival) return game.rival.name;
   return TEAMS[team].name;
 }
 

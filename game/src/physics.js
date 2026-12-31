@@ -33,13 +33,27 @@ export function isInHouse(stone) {
   return distanceToButton(stone) <= SHEET.houseRadius + SHEET.stoneRadius;
 }
 
+// Frost patches (changing-ice ends): inside a pale oval the ice grabs —
+// friction jumps and the curl dies — until the stone slides clear.
+// Sweeping still helps, so a swept stone can be carried through a patch.
+export function frostPatchAt(env, x, y) {
+  if (!env || !env.patches) return null;
+  for (const patch of env.patches) {
+    const nx = (x - patch.x) / patch.rx;
+    const ny = (y - patch.y) / patch.ry;
+    if (nx * nx + ny * ny <= 1) return patch;
+  }
+  return null;
+}
+
 // Lateral curl acceleration. Spin > 0 is a clockwise handle, which curls
 // the stone to its right (toward +y while travelling +x). The effect is
 // small at release speed and bites as the stone slows, like real ice.
 function curlAcceleration(stone, speed, swept, env = null) {
   const slowFactor = clamp(1.55 - speed / 5.2, 0.18, 1.35);
   const scale = swept ? PHYSICS.sweptCurlScale : 1;
-  const iceCurl = env ? env.curlScale : 1;
+  const patch = frostPatchAt(env, stone.x, stone.y);
+  const iceCurl = (env ? env.curlScale : 1) * (patch ? patch.curlScale : 1);
   return stone.spin * PHYSICS.curlStrength * slowFactor * scale * iceCurl;
 }
 
@@ -66,8 +80,10 @@ export function stepStone(stone, dt, sweep = null, env = null) {
   stone.vx += ax * dt;
   stone.vy += ay * dt;
 
-  // Friction opposes travel.
-  const baseFriction = env ? env.friction : PHYSICS.friction;
+  // Friction opposes travel; a frost patch under the stone grabs it.
+  const patch = frostPatchAt(env, stone.x, stone.y);
+  const baseFriction = (env ? env.friction : PHYSICS.friction) *
+    (patch ? patch.frictionScale : 1);
   const decel = baseFriction * (swept ? PHYSICS.sweptFrictionScale : 1);
   const newSpeed = stoneSpeed(stone);
   if (newSpeed <= decel * dt + PHYSICS.stopSpeed * 0.4) {

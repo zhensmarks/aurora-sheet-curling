@@ -248,6 +248,42 @@ function drawIceAndLines(ctx, view, game) {
     ctx.stroke();
   };
 
+  // Frost patches on changing-ice ends: pale rough ovals with a
+  // crystalline rim. Stones crossing one visibly check up (physics),
+  // so the sheet must show exactly where the grab is.
+  for (const patch of (game.ice && game.ice.patches) || []) {
+    const c = worldToScreen(view, patch.x, patch.y);
+    const rx = patch.rx * view.scale;
+    const ry = patch.ry * view.scale;
+    const grad = ctx.createRadialGradient(c.x, c.y, 0, c.x, c.y, rx);
+    grad.addColorStop(0, 'rgba(255,255,255,0.78)');
+    grad.addColorStop(0.72, 'rgba(226,246,255,0.55)');
+    grad.addColorStop(1, 'rgba(226,246,255,0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.ellipse(c.x, c.y, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(125, 190, 220, 0.65)';
+    ctx.lineWidth = 1.6;
+    ctx.setLineDash([5, 4]);
+    ctx.beginPath();
+    ctx.ellipse(c.x, c.y, rx * 0.94, ry * 0.94, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    const rng = mulberry32(patch.seed || 12345);
+    ctx.fillStyle = 'rgba(255,255,255,0.85)';
+    for (let i = 0; i < 46; i++) {
+      const a = rng() * Math.PI * 2;
+      const d = Math.sqrt(rng()) * 0.88;
+      ctx.fillRect(c.x + Math.cos(a) * d * rx, c.y + Math.sin(a) * d * ry,
+        1.6, 1.6);
+    }
+    ctx.fillStyle = 'rgba(8, 74, 110, 0.78)';
+    ctx.font = `800 ${Math.max(9, view.scale * 0.3)}px "Segoe UI", Arial, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.fillText('FROST', c.x, c.y + 3);
+  }
+
   // Free guard zone: amber band in front of the house, brighter while the
   // rule is live (first four deliveries), with its name etched on the ice.
   const fgzActive = game.thrown.amber + game.thrown.aurora < 4;
@@ -361,23 +397,13 @@ function drawIceAndLines(ctx, view, game) {
   }
   ctx.restore();
 
-  // Club lettering painted under the ice at the delivery end, plus a
-  // faint house-rings crest at centre ice.
+  // Club lettering painted under the ice at the delivery end.
   ctx.save();
   ctx.fillStyle = 'rgba(10, 80, 105, 0.34)';
   ctx.font = `800 ${Math.max(13, view.scale * 0.62)}px "Segoe UI", Arial, sans-serif`;
   ctx.textAlign = 'left';
   const clubText = worldToScreen(view, 1.1, SHEET.halfWidth - 0.75);
   ctx.fillText('AURORA SHEET CURLING CLUB', clubText.x, clubText.y);
-  const crest = worldToScreen(view, 13.6, -3.1);
-  for (const [radius, color] of [[1.15, 'rgba(14,116,144,0.20)'],
-                                 [0.78, 'rgba(255,255,255,0.28)'],
-                                 [0.42, 'rgba(217,43,74,0.20)']]) {
-    ctx.fillStyle = color;
-    ctx.beginPath();
-    ctx.arc(crest.x, crest.y, radius * view.scale, 0, Math.PI * 2);
-    ctx.fill();
-  }
   ctx.restore();
 
   // Distance haze toward the far end, then a soft vignette.
@@ -438,7 +464,7 @@ function drawCoverTitle(ctx, view) {
   ctx.shadowBlur = 0;
   ctx.fillStyle = '#a5e8e2';
   ctx.font = `600 ${Math.round(view.height * 0.03)}px "Segoe UI", Arial, sans-serif`;
-  ctx.fillText('draw · guard · takeout — four ends under the northern lights',
+  ctx.fillText('campaign ladder · changing ice · draw guard takeout freeze',
     view.width / 2, view.height * 0.165);
   ctx.restore();
 }
