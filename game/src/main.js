@@ -324,7 +324,8 @@ function finishShot() {
 
 function finishEnd() {
   const result = applyEndScore(game);
-  game.crowd = result.points >= 2 ? 1 : result.points === 1 ? 0.65 : 0.25;
+  game.crowd = Math.max(game.crowd,
+    result.points >= 2 ? 1 : result.points === 1 ? 0.65 : 0.25);
   game.highlightScoring = true;
   game.phase = 'banner';
   game.bannerTimer = 3.8;

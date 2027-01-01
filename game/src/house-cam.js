@@ -32,7 +32,10 @@ export function measureShot(game) {
     return null;
   }
   const shot = ranked[0];
-  const rivalBest = ranked.find((r) => r.stone.team !== shot.stone.team);
+  // Lead is measured against the opponent's best counter in the house
+  // only — never against a guard, or the unthrown stone in the hack.
+  const rivalBest = ranked.find((r) => r.stone.team !== shot.stone.team &&
+    r.dist <= SHEET.houseRadius + SHEET.stoneRadius);
   return {
     stone: shot.stone,
     dist: shot.dist,
@@ -47,7 +50,7 @@ export function drawHouseCam(ctx, view, game) {
   // for a readable inset rather than covering the sheet.
   const sheetTop = worldToScreen(view, 0, -SHEET.halfWidth - 0.55).y;
   const panelH = Math.min(118, sheetTop - 18);
-  if (panelH < 66 || view.width < 560) return;
+  if (panelH < 92 || view.width < 640) return;
   const panelW = panelH * ((CAM.maxX - CAM.minX) / (CAM.maxY - CAM.minY));
   const px = view.width - panelW - 12;
   const py = 10;
@@ -188,13 +191,16 @@ export function drawHouseCam(ctx, view, game) {
   ctx.font = '800 11px "Segoe UI", Arial, sans-serif';
   ctx.textAlign = 'left';
   ctx.fillText('● HOUSE CAM', px + 9, py + 14);
-  ctx.textAlign = 'right';
-  ctx.fillStyle = '#9fd8dc';
-  ctx.fillText('C to hide', px + panelW - 9, py + 14);
+  if (panelW >= 215) {
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#9fd8dc';
+    ctx.fillText('C to hide', px + panelW - 9, py + 14);
+  }
   ctx.fillStyle = 'rgba(4, 24, 38, 0.88)';
   ctx.fillRect(px, py + panelH - 20, panelW, 20);
   ctx.textAlign = 'center';
-  ctx.font = '800 11.5px "Segoe UI", Arial, sans-serif';
+  // Readout font scales with the panel so it never clips at inset width.
+  ctx.font = `800 ${Math.min(11.5, panelW / 21.5).toFixed(1)}px "Segoe UI", Arial, sans-serif`;
   if (measure) {
     const lead = measure.lead === null
       ? 'counting alone'

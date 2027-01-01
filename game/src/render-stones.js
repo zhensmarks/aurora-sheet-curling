@@ -534,6 +534,7 @@ function drawMeasurement(ctx, view, game) {
   ctx.textAlign = 'center';
   for (const entry of ranked) {
     if (entry.stone.team !== scoringTeam) break;
+    if (entry.dist > SHEET.houseRadius + SHEET.stoneRadius) break;
     const p = worldToScreen(view, entry.stone.x, entry.stone.y);
     ctx.strokeStyle = '#b45309';
     ctx.lineWidth = 2;

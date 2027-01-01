@@ -115,6 +115,7 @@ export function resetEnd(game) {
   game.thrown = { amber: 0, aurora: 0 };
   game.activeStone = null;
   game.trails = [];
+  game.ghost = null;
   game.highlightScoring = false;
   game.removedThisShot = [];
 }
