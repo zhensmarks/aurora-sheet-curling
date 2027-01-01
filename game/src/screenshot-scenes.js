@@ -46,6 +46,24 @@ function sprayBurst(game, x, y) {
   }
 }
 
+// Replay ghost frozen mid-delivery: dashed path + translucent stone.
+function replayGhost(game, team, fromX, toX, baseY, curlAmount) {
+  const points = [];
+  const steps = 40;
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    points.push({
+      x: fromX + (toX - fromX) * t,
+      y: baseY + Math.sin(t * Math.PI * 0.62) * curlAmount * t,
+      t: t * 4,
+    });
+  }
+  game.ghost = {
+    points, team, t: 2.6, duration: 4,
+    point: points[Math.floor(steps * 0.65)],
+  };
+}
+
 // A believable mid-end position: guards up, both teams in the house.
 function midEndPosition(game) {
   place(game, 'aurora', 21.4, -0.7, 0.6);            // centre guard (FGZ)
@@ -98,6 +116,8 @@ export function applyScreenshotScene(game, name) {
     game.sweeping = true;
     game.brush.y = 0.75;
     sprayBurst(game, 15.5, 0.8);
+    replayGhost(game, 'aurora', 4.5, 24.9, 1.9, -0.85);
+    game.crowd = 0.85;
     game.shotType = 'DRAW';
     game.feedback = 'Sweep through the frost — Amber draws for two vs Solveig.';
     game.hint = 'Hold mouse or Space while a stone slides to sweep.';
@@ -130,6 +150,8 @@ export function applyScreenshotScene(game, name) {
       'E5 Kaito — Takeout', 'E5 Amber — Guard', 'E5 Kaito — Draw in',
       'E5 Amber — Draw in', 'E5 Kaito — Guard',
     ];
+    replayGhost(game, 'aurora', 4.5, 25.4, -1.7, 0.8);
+    game.crowd = 0.4;
     game.feedback = 'Draw weight, curling up — thread it between the guards.';
     game.hint = 'Mouse aims · A/D sets curl · hold and release to throw.';
     game.shotCall = 'Kaito counts one. Draw closer, or take it out.';
@@ -177,6 +199,7 @@ export function applyScreenshotScene(game, name) {
     game.lastStone = true;
     game.drama = 1;
     game.cameraZoom = 1.11;
+    game.crowd = 1;
     game.shotType = 'DRAW';
     game.power = 51;
     game.feedback = 'Last stone of end 8 sliding for two — hold the line!';

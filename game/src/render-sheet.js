@@ -90,8 +90,111 @@ function buildIceTexture() {
   return canvas;
 }
 
+// ---- arena: crowd stands, banners, floodlight cones ----------------
+// Instanced spectator silhouettes in the sky bands above and below the
+// sheet (seeded, so the crowd is the same people every frame). They
+// bounce and wave team flags when game.crowd spikes on a takeout or a
+// score, then settle. Kept dim so the sheet and title stay readable.
+function drawCrowdStand(ctx, view, game, bandTop, bandBottom, seed) {
+  const height = bandBottom - bandTop;
+  if (height < 26) return;
+  const rng = mulberry32(seed);
+  const rows = height > 74 ? 3 : 2;
+  const rowH = height / rows;
+  const bounceAmp = 1 + game.crowd * 5;
+  for (let row = 0; row < rows; row++) {
+    const baseY = bandTop + rowH * (row + 0.92);
+    const headR = Math.min(7.5, rowH * 0.30) * (1 - row * 0.10);
+    const spacing = headR * 2.55;
+    const offset = (row % 2) * spacing * 0.5;
+    for (let x = -spacing + offset; x < view.width + spacing; x += spacing) {
+      const r = rng();
+      const phase = rng() * Math.PI * 2;
+      const bounce = Math.abs(Math.sin(game.time * (2.2 + game.crowd * 5) + phase)) *
+        bounceAmp * (0.35 + game.crowd);
+      const headY = baseY - headR * 1.55 - bounce;
+      // Shoulders.
+      ctx.fillStyle = r < 0.5 ? 'rgba(10, 34, 52, 0.78)' : 'rgba(14, 44, 64, 0.78)';
+      ctx.beginPath();
+      ctx.ellipse(x, baseY - bounce * 0.6, headR * 1.28, headR * 0.95, 0, Math.PI, 0);
+      ctx.fill();
+      // Head with a team-coloured hat or scarf dot.
+      ctx.fillStyle = 'rgba(176, 148, 126, 0.72)';
+      ctx.beginPath();
+      ctx.arc(x, headY, headR * 0.72, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = r < 0.42 ? 'rgba(217, 139, 11, 0.82)'
+        : r < 0.84 ? 'rgba(18, 158, 144, 0.82)' : 'rgba(203, 213, 225, 0.75)';
+      ctx.beginPath();
+      ctx.arc(x, headY - headR * 0.30, headR * 0.74, Math.PI, 0);
+      ctx.fill();
+      // Raised arms on the loudest moments — a few, not the whole stand.
+      if (game.crowd > 0.55 && r > 0.90) {
+        ctx.strokeStyle = 'rgba(196, 164, 138, 0.9)';
+        ctx.lineWidth = 2.2;
+        ctx.lineCap = 'round';
+        const wave = Math.sin(game.time * 9 + phase) * 3;
+        ctx.beginPath();
+        ctx.moveTo(x - headR, baseY - headR - bounce);
+        ctx.lineTo(x - headR * 1.7, headY - headR * 1.1 + wave);
+        ctx.moveTo(x + headR, baseY - headR - bounce);
+        ctx.lineTo(x + headR * 1.7, headY - headR * 1.1 - wave);
+        ctx.stroke();
+      }
+    }
+  }
+}
+
+function drawArena(ctx, view, game) {
+  const sheetTop = worldToScreen(view, 0, -SHEET.halfWidth - 0.55).y;
+  const sheetBottom = worldToScreen(view, 0, SHEET.halfWidth + 0.55).y;
+  // Stand fascia strips the crowd sits behind.
+  ctx.fillStyle = 'rgba(6, 26, 42, 0.85)';
+  ctx.fillRect(0, Math.max(0, sheetTop - 8), view.width, 8);
+  ctx.fillRect(0, sheetBottom, view.width, 8);
+  drawCrowdStand(ctx, view, game, 0, sheetTop - 6, 20270101);
+  drawCrowdStand(ctx, view, game, sheetBottom + 8, view.height, 20270102);
+
+  // Floodlight cones (god rays) from the top corners onto the sheet.
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  for (const [fx, tx] of [[0.03, 0.30], [0.97, 0.70]]) {
+    const grad = ctx.createLinearGradient(
+      view.width * fx, 0, view.width * tx, sheetBottom);
+    grad.addColorStop(0, 'rgba(255, 226, 170, 0.16)');
+    grad.addColorStop(1, 'rgba(255, 226, 170, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.moveTo(view.width * fx, -4);
+    ctx.lineTo(view.width * (tx - 0.16), sheetBottom);
+    ctx.lineTo(view.width * (tx + 0.16), sheetBottom);
+    ctx.closePath();
+    ctx.fill();
+    // Lamp head.
+    ctx.fillStyle = 'rgba(255, 240, 200, 0.95)';
+    ctx.beginPath();
+    ctx.arc(view.width * fx, 7, 4.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+
+  // String lights along both fascias, alternating team colours.
+  for (const y of [sheetTop - 4, sheetBottom + 4]) {
+    for (let x = 14, i = 0; x < view.width - 8; x += 34, i++) {
+      const twinkle = 0.55 + 0.45 * Math.sin(game.time * 2.4 + i * 1.3);
+      ctx.fillStyle = i % 2
+        ? `rgba(94, 234, 212, ${0.75 * twinkle})`
+        : `rgba(252, 211, 77, ${0.75 * twinkle})`;
+      ctx.beginPath();
+      ctx.arc(x, y, 2.1, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+}
+
 // ---- backdrop: night sky, aurora ribbons, stars, snow sparkle ------
-function drawBackdrop(ctx, view, time) {
+function drawBackdrop(ctx, view, game) {
+  const time = game.time;
   const { width, height } = view;
   const sky = ctx.createLinearGradient(0, 0, 0, height);
   sky.addColorStop(0, '#04101e');
@@ -114,6 +217,7 @@ function drawBackdrop(ctx, view, time) {
   drawAuroraRibbon(ctx, view, time, 0.10, '#2dd4bf', 0.30, 1.0);
   drawAuroraRibbon(ctx, view, time * 0.8 + 40, 0.16, '#818cf8', 0.20, 0.7);
   drawAuroraRibbon(ctx, view, time * 0.6 + 90, 0.92, '#2dd4bf', 0.13, -0.8);
+  drawArena(ctx, view, game);
 
   // Warm floodlight pools at both ends of the rink.
   for (const fx of [0.06, 0.94]) {
@@ -455,22 +559,30 @@ function drawVignette(ctx, view, game) {
 
 function drawCoverTitle(ctx, view) {
   ctx.save();
+  // Dark backing so the title stays readable over the crowd stand.
+  // Shifted left so the house-cam inset (top right) never covers it.
+  const centreX = view.width * 0.395;
+  const backW = Math.min(view.width * 0.63, 620);
+  const backH = view.height * 0.155;
+  ctx.fillStyle = 'rgba(4, 20, 33, 0.62)';
+  roundRect(ctx, centreX - backW / 2, view.height * 0.038, backW, backH, 18);
+  ctx.fill();
   ctx.textAlign = 'center';
   ctx.shadowColor = 'rgba(45, 212, 191, 0.65)';
   ctx.shadowBlur = 22;
   ctx.fillStyle = '#f0fdfa';
-  ctx.font = `800 ${Math.round(view.height * 0.072)}px "Segoe UI", Arial, sans-serif`;
-  ctx.fillText('AURORA SHEET CURLING', view.width / 2, view.height * 0.115);
+  ctx.font = `800 ${Math.round(view.height * 0.064)}px "Segoe UI", Arial, sans-serif`;
+  ctx.fillText('AURORA SHEET CURLING', centreX, view.height * 0.115);
   ctx.shadowBlur = 0;
   ctx.fillStyle = '#a5e8e2';
-  ctx.font = `600 ${Math.round(view.height * 0.03)}px "Segoe UI", Arial, sans-serif`;
-  ctx.fillText('campaign ladder · changing ice · draw guard takeout freeze',
-    view.width / 2, view.height * 0.165);
+  ctx.font = `600 ${Math.round(view.height * 0.028)}px "Segoe UI", Arial, sans-serif`;
+  ctx.fillText('campaign ladder · house cam · changing ice · replay ghost',
+    centreX, view.height * 0.165);
   ctx.restore();
 }
 
 export function renderSheet(ctx, view, game) {
-  drawBackdrop(ctx, view, game.time);
+  drawBackdrop(ctx, view, game);
   drawBoards(ctx, view);
   drawIceAndLines(ctx, view, game);
   drawTrails(ctx, view, game);

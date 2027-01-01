@@ -24,6 +24,7 @@ import { computeView, screenToWorld, worldToScreen, renderSheet } from './render
 import {
   renderStones, spawnIceSpray, spawnPullIn, spawnImpactFx, updateParticles, updateFx,
 } from './render-stones.js';
+import { drawHouseCam } from './house-cam.js';
 import { collectHud, buildHud, updateHud } from './scoreboard.js';
 import { attachInput } from './input.js';
 import { audio } from './audio.js';
@@ -64,12 +65,14 @@ window.addEventListener('resize', resize);
 function newMatch({ mode = 'quick', rival = null, ends = 4, stones = 6 } = {}) {
   const muted = game.muted;
   const difficulty = game.difficulty;
+  const houseCam = game.houseCam;
   const iceSeed = Math.floor(Math.random() * 6);
   game = createMatch({
     mode, rival, ends, stones, difficulty, iceSeed,
     iceCondition: iceConditionForEnd(1, iceSeed),
   });
   game.muted = muted;
+  game.houseCam = houseCam;
   audio.setMuted(muted);
   currentTrail = null;
   hideMenu();
@@ -203,6 +206,10 @@ function throwStone(power) {
     .filter((s) => s !== stone)
     .map((s) => ({ stone: s, x: s.x, y: s.y, inPlay: s.inPlay, spin: s.spin, rotation: s.rotation }));
   game.lastStone = game.deliveredBeforeShot === game.stonesPerEnd * 2 - 1;
+  // Record the delivery for the replay ghost.
+  game.shotPath = [{ x: stone.x, y: stone.y, t: 0 }];
+  game.shotClock = 0;
+  game.ghost = null;
   game.thrown[stone.team] += 1;
   game.removedThisShot = [];
   game.phase = 'sliding';
@@ -293,6 +300,20 @@ function finishShot() {
       recordShot(stone, null, removed);
       if (removed.some((r) => r.reason === 'hogged')) audio.lowThud();
     }
+    // Crowd reacts to takeouts and shot stones; replay ghost starts.
+    const tookOut = removed.some((r) => r.stone.team !== stone.team);
+    const isShot = houseStones(game)[0] === stone;
+    if (tookOut) game.crowd = Math.min(1, game.crowd + 0.75);
+    else if (isShot) game.crowd = Math.min(1, game.crowd + 0.45);
+    if (game.shotPath.length > 4) {
+      game.ghost = {
+        points: game.shotPath,
+        team: stone.team,
+        t: 0,
+        duration: game.shotPath[game.shotPath.length - 1].t,
+        point: game.shotPath[0],
+      };
+    }
   }
   game.lastStone = false;
   game.activeStone = null;
@@ -303,6 +324,7 @@ function finishShot() {
 
 function finishEnd() {
   const result = applyEndScore(game);
+  game.crowd = result.points >= 2 ? 1 : result.points === 1 ? 0.65 : 0.25;
   game.highlightScoring = true;
   game.phase = 'banner';
   game.bannerTimer = 3.8;
@@ -437,6 +459,16 @@ function updateSliding(dt) {
 
   stepWorld(game.stones, dt, sweepForStone, onImpact, game.ice);
 
+  // Sample the thrown stone's path for the replay ghost.
+  if (stone && stone.inPlay) {
+    game.shotClock = (game.shotClock || 0) + dt;
+    const last = game.shotPath[game.shotPath.length - 1];
+    if (!last || game.shotClock - last.t >= 0.07) {
+      game.shotPath.push({ x: stone.x, y: stone.y, t: game.shotClock });
+      if (game.shotPath.length > 220) game.shotPath.shift();
+    }
+  }
+
   // Stones crossing a side line or the back line leave play at once.
   for (const s of game.stones) {
     if (s.inPlay && isOutOfPlay(s)) {
@@ -461,6 +493,23 @@ function tick(dt) {
   updateParticles(game, dt);
   updateFx(game, dt);
   game.shake = Math.max(0, game.shake - dt * 5.5);
+  game.crowd = Math.max(0, game.crowd - dt * 0.22);
+  // Replay ghost runs at 1.6x, holds at rest, then clears for the throw.
+  if (game.ghost && game.phase !== 'sliding') {
+    game.ghost.t += dt * 1.6;
+    const pts = game.ghost.points;
+    if (game.ghost.t > game.ghost.duration + 1.1) {
+      game.ghost = null;
+    } else {
+      let i = pts.length - 1;
+      while (i > 0 && pts[i].t > game.ghost.t) i -= 1;
+      const a = pts[i];
+      const b = pts[Math.min(i + 1, pts.length - 1)];
+      const span = Math.max(0.001, b.t - a.t);
+      const f = clamp((game.ghost.t - a.t) / span, 0, 1);
+      game.ghost.point = { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f };
+    }
+  }
   // Last-stone drama: ease zoom/vignette in as the stone nears the house.
   const dramaTarget = game.lastStone && game.phase === 'sliding' &&
     game.activeStone && game.activeStone.x > 16 ? 1 : 0;
@@ -563,7 +612,14 @@ attachInput(canvas, {
     audio.ensureStarted();
     const playerAiming = game.phase === 'aim' || game.phase === 'charging';
     if (key === 'm') toggleMute();
-    else if (key === 'h' || key === '?') toggleHelp();
+    else if (key === 'c') {
+      game.houseCam = !game.houseCam;
+      game.feedback = game.houseCam
+        ? 'House cam on — shot stone measured live.'
+        : 'House cam off.';
+    } else if (key === 'v' && game.ghost) {
+      game.ghost.t = 0; // replay the last delivery again
+    } else if (key === 'h' || key === '?') toggleHelp();
     else if (key === 'r') { hideHelp(); rematch(); }
     else if (key === 'l') { hideHelp(); showMenu(); }
     else if ((key === 'a' || key === 'q') && playerAiming) {
@@ -704,6 +760,9 @@ function render() {
   }
   renderSheet(ctx, view, game);
   renderStones(ctx, view, game, currentPrediction());
+  // House cam in screen space: immune to drama zoom and impact shake.
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  if (game.phase !== 'menu') drawHouseCam(ctx, view, game);
   updateHud(hud, game);
 }
 

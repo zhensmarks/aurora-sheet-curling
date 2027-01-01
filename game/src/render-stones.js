@@ -295,6 +295,13 @@ export function spawnImpactFx(game, impact) {
     strength, seed: Math.floor(Math.random() * 1e9),
     angle: impact.angle || 0,
   });
+  // Directional spikes: long low streaks skimming the ice away from the
+  // contact, delayed a beat behind the flash (impact choreography).
+  game.fx.push({
+    kind: 'spikes', x: impact.x, y: impact.y, age: -0.05, life: 0.42,
+    strength, seed: Math.floor(Math.random() * 1e9),
+    angle: impact.angle || 0,
+  });
   if (game.fx.length > 24) game.fx.splice(0, game.fx.length - 24);
 }
 
@@ -366,7 +373,31 @@ function drawFxUnder(ctx, view, game) {
 
 function drawFxOver(ctx, view, game) {
   for (const fx of game.fx) {
-    if (fx.kind !== 'flash' || fx.age < 0) continue;
+    if (fx.age < 0) continue;
+    if (fx.kind === 'spikes') {
+      const p = worldToScreen(view, fx.x, fx.y);
+      const t = fx.age / fx.life;
+      const rng = mulberry32(fx.seed);
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.lineCap = 'round';
+      for (let i = 0; i < 11; i++) {
+        // Fan around the impact direction, hugging the ice plane.
+        const a = fx.angle + (rng() - 0.5) * 2.1;
+        const len = view.scale * (0.5 + rng() * 1.15) *
+          (0.45 + fx.strength * 0.16) * (0.35 + t * 0.85);
+        const start = view.scale * 0.16;
+        ctx.strokeStyle = `rgba(207, 250, 254, ${(1 - t) * 0.8})`;
+        ctx.lineWidth = Math.max(1, (1 - t) * 3.2);
+        ctx.beginPath();
+        ctx.moveTo(p.x + Math.cos(a) * start, p.y + Math.sin(a) * start * 0.8);
+        ctx.lineTo(p.x + Math.cos(a) * len, p.y + Math.sin(a) * len * 0.8);
+        ctx.stroke();
+      }
+      ctx.restore();
+      continue;
+    }
+    if (fx.kind !== 'flash') continue;
     const p = worldToScreen(view, fx.x, fx.y);
     const t = fx.age / fx.life;
     // Short white star flash + dynamic light pool on the ice.
@@ -444,8 +475,90 @@ function drawSnow(ctx, view, time) {
   }
 }
 
+// Replay ghost: the last delivery re-runs as a translucent stone on a
+// dashed path while the next skip aims — read the line you just threw.
+function drawGhost(ctx, view, game) {
+  const ghost = game.ghost;
+  if (!ghost || !ghost.points || ghost.points.length < 2) return;
+  const team = TEAMS[ghost.team];
+  ctx.save();
+  ctx.strokeStyle = team.glow;
+  ctx.lineWidth = 2.4;
+  ctx.setLineDash([7, 6]);
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ghost.points.forEach((point, i) => {
+    const p = worldToScreen(view, point.x, point.y);
+    if (i === 0) ctx.moveTo(p.x, p.y);
+    else ctx.lineTo(p.x, p.y);
+  });
+  ctx.stroke();
+  ctx.setLineDash([]);
+  if (ghost.point) {
+    const p = worldToScreen(view, ghost.point.x, ghost.point.y);
+    const r = SHEET.stoneRadius * view.scale;
+    ctx.globalAlpha = 0.55;
+    ctx.fillStyle = '#dbeafe';
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 0.9;
+    ctx.strokeStyle = team.handle;
+    ctx.lineWidth = r * 0.3;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, r * 0.72, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = '#f0fdfa';
+    ctx.font = `800 ${Math.max(9, view.scale * 0.34)}px "Segoe UI", Arial, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.shadowColor = 'rgba(4, 24, 38, 0.9)';
+    ctx.shadowBlur = 4;
+    ctx.fillText('REPLAY', p.x, p.y - r - 7);
+  }
+  ctx.restore();
+}
+
+// End-of-end measurement: dashed lines from the button to each counting
+// stone with its distance, so the score on the banner is provable.
+function drawMeasurement(ctx, view, game) {
+  if (!game.highlightScoring) return;
+  const ranked = game.stones
+    .filter((s) => s.inPlay)
+    .map((s) => ({ stone: s, dist: distanceToButton(s) }))
+    .sort((a, b) => a.dist - b.dist);
+  if (!ranked.length || ranked[0].dist > SHEET.houseRadius + SHEET.stoneRadius) return;
+  const scoringTeam = ranked[0].stone.team;
+  const centre = worldToScreen(view, SHEET.houseX, SHEET.houseY);
+  ctx.save();
+  ctx.font = `800 ${Math.max(10, view.scale * 0.38)}px "Segoe UI", Arial, sans-serif`;
+  ctx.textAlign = 'center';
+  for (const entry of ranked) {
+    if (entry.stone.team !== scoringTeam) break;
+    const p = worldToScreen(view, entry.stone.x, entry.stone.y);
+    ctx.strokeStyle = '#b45309';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([5, 4]);
+    ctx.beginPath();
+    ctx.moveTo(centre.x, centre.y);
+    ctx.lineTo(p.x, p.y);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    const label = `${entry.dist.toFixed(2)} m`;
+    const lx = (centre.x + p.x) / 2;
+    const ly = (centre.y + p.y) / 2 - 8;
+    const w = ctx.measureText(label).width + 12;
+    ctx.fillStyle = 'rgba(4, 24, 38, 0.88)';
+    roundRectPath(ctx, lx - w / 2, ly - 13, w, 19, 6);
+    ctx.fill();
+    ctx.fillStyle = '#fef3c7';
+    ctx.fillText(label, lx, ly + 1.5);
+  }
+  ctx.restore();
+}
+
 export function renderStones(ctx, view, game, prediction) {
   drawFxUnder(ctx, view, game);
+  drawGhost(ctx, view, game);
   if (prediction && game.activeStone) {
     drawAimPrediction(ctx, view, prediction, game.activeStone.team);
   }
@@ -453,6 +566,7 @@ export function renderStones(ctx, view, game, prediction) {
     .filter((s) => s.inPlay || s.fade > 0)
     .sort((a, b) => a.y - b.y);
   for (const stone of sorted) drawStone(ctx, view, stone, game);
+  drawMeasurement(ctx, view, game);
   drawBrush(ctx, view, game);
   drawFxOver(ctx, view, game);
   drawParticles(ctx, view, game);

@@ -1,4 +1,4 @@
-# Aurora Sheet Curling — Campaign Ladder & Changing Ice
+# Aurora Sheet Curling — Campaign Ladder, House Cam & Changing Ice
 
 [![make.fun · best-curling-game-20261228-2125](https://make.fun/badge/best-curling-game-20261228-2125.svg)](https://make.fun/bounty/best-curling-game-20261228-2125?utm_source=github&utm_medium=readme&utm_campaign=best-curling-game-20261228-2125)
 [![rank](https://make.fun/badge/best-curling-game-20261228-2125/zhensmarks/aurora-sheet-curling/rank.svg)](https://make.fun/bounty/best-curling-game-20261228-2125/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-curling-game-20261228-2125)
@@ -7,8 +7,9 @@
 Entered in the make.fun bounty [Make the best curling game](https://make.fun/bounty/best-curling-game-20261228-2125).
 
 A complete top-down curling game under the northern lights, now with a
-**campaign ladder of six named rival skips** and **ice that changes every
-end**. You skip Amber; the hammer (last stone) passes to the team that did
+**campaign ladder of six named rival skips**, **ice that changes every
+end**, and a broadcast **house cam** that measures the shot stone live.
+You skip Amber; the hammer (last stone) passes to the team that did
 not score, and a blank end keeps it.
 
 ## Campaign ladder
@@ -58,6 +59,15 @@ network requests. Or serve the folder with any static file server.
 - **Difficulty — Casual / Club / Championship** scales the ice and how
   precisely the rival skip executes, on top of the end's ice condition.
 - **L** campaign ladder, **H** help and rules, **M** mute, **R** rematch.
+- **C** toggles the **house cam**: a picture-in-picture close-up of the
+  house with the shot stone ringed and measured — distance to the button
+  and how far it leads the opponent's best, updated every stone.
+- **V** replays the last delivery as a translucent **ghost stone** on its
+  dashed path while the next skip aims (it also runs automatically after
+  every shot). Counting stones are measured on the sheet at the end of
+  each end, and the crowd in the stands — team hats, string lights,
+  floodlight cones — bounces and throws its arms up on takeouts and
+  scores.
 
 Only the team closest to the button scores, one point per stone closer than
 the opponent's best. Stones that stop short of the guard zone are hogged and

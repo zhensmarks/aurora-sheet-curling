@@ -82,6 +82,11 @@ export function createMatch(options = {}) {
       aurora: { shots: 0, inHouse: 0, guards: 0, takeouts: 0, hogged: 0 },
     },
     history: [],            // short shot log, newest last
+    // v4: broadcast house cam, replay ghost, arena crowd
+    houseCam: true,         // picture-in-picture house close-up (C toggles)
+    shotPath: [],           // active stone's path this delivery {x,y,t}
+    ghost: null,            // replay of the last delivery {points,team,t,point}
+    crowd: 0,               // 0..1 crowd excitement, decays; bounce + flags
   };
 }
 
