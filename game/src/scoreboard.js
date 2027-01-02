@@ -113,9 +113,12 @@ export function updateHud(hud, game) {
     hud.rivalName.textContent = rivalLabel;
     hud.rivalPipsName.textContent = rivalLabel;
   }
-  hud.rivalLine.textContent = game.rival
-    ? `${game.rival.name} · ${game.rival.title} — ${game.rival.style}`
-    : 'Quick match vs Aurora — press L for the campaign ladder.';
+  hud.rivalLine.textContent = game.mode === 'challenge'
+    ? `Button Challenge — six stones, score by distance to the button.` +
+      (game.challengeBest ? ` Best ${game.challengeBest} pts.` : '')
+    : game.rival
+      ? `${game.rival.name} · ${game.rival.title} — ${game.rival.style}`
+      : 'Quick match vs Aurora — press L for the campaign ladder.';
   hud.iceLine.textContent =
     `${game.iceCondition.icon} ${game.iceCondition.name}: ${game.iceCondition.blurb}`;
 

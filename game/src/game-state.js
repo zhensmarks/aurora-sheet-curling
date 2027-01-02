@@ -87,6 +87,9 @@ export function createMatch(options = {}) {
     shotPath: [],           // active stone's path this delivery {x,y,t}
     ghost: null,            // replay of the last delivery {points,team,t,point}
     crowd: 0,               // 0..1 crowd excitement, decays; bounce + flags
+    // v5: broadcast scorebug, shot tracer, celebration, button challenge
+    celebrate: 0,           // 0..1 aurora-burst celebration over the house
+    challengeBest: 0,       // saved Button Challenge best (challenge.js)
   };
 }
 
@@ -97,6 +100,10 @@ export function totalScore(game, team) {
 // Non-hammer throws first each end; teams then alternate, so the hammer
 // team delivers the final stone.
 export function currentThrower(game) {
+  // Button Challenge is solo: Amber delivers every stone.
+  if (game.mode === 'challenge') {
+    return game.thrown.amber >= game.stonesPerEnd ? null : 'amber';
+  }
   const delivered = game.thrown.amber + game.thrown.aurora;
   if (delivered >= game.stonesPerEnd * 2) return null;
   return delivered % 2 === 0 ? otherTeam(game.hammer) : game.hammer;

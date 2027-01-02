@@ -1,4 +1,4 @@
-# Aurora Sheet Curling — Campaign Ladder, House Cam & Changing Ice
+# Aurora Sheet Curling — Shot Tracer, Button Challenge & Broadcast Scorebug
 
 [![make.fun · best-curling-game-20261228-2125](https://make.fun/badge/best-curling-game-20261228-2125.svg)](https://make.fun/bounty/best-curling-game-20261228-2125?utm_source=github&utm_medium=readme&utm_campaign=best-curling-game-20261228-2125)
 [![rank](https://make.fun/badge/best-curling-game-20261228-2125/zhensmarks/aurora-sheet-curling/rank.svg)](https://make.fun/bounty/best-curling-game-20261228-2125/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-curling-game-20261228-2125)
@@ -6,11 +6,38 @@
 
 Entered in the make.fun bounty [Make the best curling game](https://make.fun/bounty/best-curling-game-20261228-2125).
 
-A complete top-down curling game under the northern lights, now with a
+A complete top-down curling game under the northern lights, with a
 **campaign ladder of six named rival skips**, **ice that changes every
-end**, and a broadcast **house cam** that measures the shot stone live.
-You skip Amber; the hammer (last stone) passes to the team that did
-not score, and a blank end keeps it.
+end**, a broadcast **house cam** that measures the shot stone live, a
+glowing **shot tracer** that shows where your delivery will rest, a TV
+**scorebug** lower-third, and a solo **Button Challenge** accuracy
+mode. You skip Amber; the hammer (last stone) passes to the team that
+did not score, and a blank end keeps it.
+
+## Shot tracer & broadcast presentation
+
+Aiming draws a tracer ribbon down the predicted curling line — energy
+flowing toward the house, chevrons marking the curl — ending in a
+translucent **ghost stone** where this weight and line would rest,
+tagged with its distance to the button (or a CONTACT burst on the
+target stone for takeouts). A broadcast **scorebug** sits over the
+bottom stand like a TV graphic: LIVE tag, both scores, end, hammer and
+ice condition, immune to camera shake and last-stone zoom. The ice
+itself is polished: aurora curtains shimmer in reflection streaks
+across the sheet, stones cast team-tinted reflections, floodlight
+pools rake in from both ends, fast stones streak a motion ribbon, and
+scores burst aurora rays and ice-crystal confetti over the house.
+
+## Button Challenge
+
+Press **B** (or the ladder-screen button) for a solo accuracy game:
+six stones, two rival guards pre-placed in front of the house, no
+opponent turns. Every stone still in play scores by resting distance
+to the button — **25** on the button, **15** four-foot, **8**
+eight-foot, **4** in the house, **1** guard — with Bronze/Silver/Gold/
+Aurora medals at 25/40/60/90 and a personal best saved on the device.
+Thread draws between the guards, freeze onto them, or peel them away;
+the challenge scorebug tracks your tally and medal pace live.
 
 ## Campaign ladder
 
@@ -44,9 +71,10 @@ preview, the rival's weight calls and your sweep all play on the same ice.
 Open `game/index.html` in a browser — it plays offline, no build step, no
 network requests. Or serve the folder with any static file server.
 
-- **Mouse** aims, with a dotted predicted curl path to the resting point and
-  an automatic **shot callout** (Draw / Guard / Takeout / Freeze — or a
-  warning when the free guard zone protects your target).
+- **Mouse** aims, with the **shot tracer** ribbon predicting the curling
+  path to a ghost stone at the resting point (distance to the button
+  tagged) and an automatic **shot callout** (Draw / Guard / Takeout /
+  Freeze — or a warning when the free guard zone protects your target).
 - **Hold and release** mouse (or Space) to set the weight: the meter marks
   guard, draw and takeout zones.
 - **A/D** or **Q/E** (or the on-screen curl buttons) sets the curl; arrow
@@ -58,7 +86,8 @@ network requests. Or serve the folder with any static file server.
   to charge and release to throw; hold while the stone slides to sweep.
 - **Difficulty — Casual / Club / Championship** scales the ice and how
   precisely the rival skip executes, on top of the end's ice condition.
-- **L** campaign ladder, **H** help and rules, **M** mute, **R** rematch.
+- **L** campaign ladder, **B** Button Challenge, **H** help and rules,
+  **M** mute, **+/-** volume, **R** rematch.
 - **C** toggles the **house cam**: a picture-in-picture close-up of the
   house with the shot stone ringed and measured — distance to the button
   and how far it leads the opponent's best, updated every stone.
@@ -85,15 +114,19 @@ only — the scoreboard never moves).
 ## How it is built
 
 Plain ES modules, one job per file under `game/src/`: `campaign.js` (rival
-skips, ladder progress), `ice-conditions.js` (changing ice, frost patches),
+skips, ladder progress), `challenge.js` (Button Challenge ring scoring,
+medal tiers, saved best), `scorebug.js` (broadcast lower-third),
+`ice-conditions.js` (changing ice, frost patches),
 `physics.js` (friction, curl that bites as the stone slows, frost-patch grab,
 elastic collisions), `game-state.js` (ends, hammer, scoring),
 `ai-opponent.js` (draw/guard/takeout/freeze/raise/peel by situation and
-rival style), sheet and stone rendering (procedural pebbled ice, frost
-patches, animated aurora reflections, distance fog, a breathing light pool
-over the house, brush trails, impact FX), synthesized WebAudio sound
-(rumble, clack, brush, chime, wind), the DOM scoreboard, input, and
-screenshot scenes. `main.ts` hands the entry in: it copies `game/` and
+rival style), sheet and stone rendering (procedural pebbled ice with
+polished lanes, frost patches, aurora curtain reflection streaks,
+floodlight pools, stone reflections, shot tracer with ghost rest,
+speed ribbon, celebration rays and confetti, distance fog, brush
+trails, impact FX), synthesized WebAudio sound (rumble, clack, brush,
+chime, layered wind/crowd/aurora-pad ambience with volume control),
+the DOM scoreboard, input, and screenshot scenes. `main.ts` hands the entry in: it copies `game/` and
 `screenshots/` to the output directory and writes `dossier.json` with the
 vendored make.fun library.
 

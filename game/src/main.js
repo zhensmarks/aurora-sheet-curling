@@ -25,6 +25,11 @@ import {
   renderStones, spawnIceSpray, spawnPullIn, spawnImpactFx, updateParticles, updateFx,
 } from './render-stones.js';
 import { drawHouseCam } from './house-cam.js';
+import { drawScorebug } from './scorebug.js';
+import {
+  CHALLENGE_STONES, challengePoints, challengeTier, nextTier,
+  loadChallengeBest, recordChallengeBest,
+} from './challenge.js';
 import { collectHud, buildHud, updateHud } from './scoreboard.js';
 import { attachInput } from './input.js';
 import { audio } from './audio.js';
@@ -37,6 +42,7 @@ buildHud(hud);
 const helpOverlay = document.getElementById('help-overlay');
 
 let game = createMatch();
+game.challengeBest = loadChallengeBest();
 let campaignProgress = loadCampaignProgress();
 let selectedRivalId = nextRivalId(campaignProgress);
 let selectedEnds = rivalById(selectedRivalId).ends;
@@ -73,6 +79,7 @@ function newMatch({ mode = 'quick', rival = null, ends = 4, stones = 6 } = {}) {
   });
   game.muted = muted;
   game.houseCam = houseCam;
+  game.challengeBest = loadChallengeBest();
   audio.setMuted(muted);
   currentTrail = null;
   hideMenu();
@@ -83,6 +90,7 @@ function newMatch({ mode = 'quick', rival = null, ends = 4, stones = 6 } = {}) {
 }
 
 function rematch() {
+  if (game.mode === 'challenge') { startChallenge(); return; }
   newMatch({
     mode: game.mode, rival: game.rival,
     ends: game.endsTotal, stones: game.stonesPerEnd,
@@ -97,6 +105,25 @@ function startCampaignMatch() {
 
 function startQuickMatch() {
   newMatch({ mode: 'quick', ends: selectedEnds, stones: selectedStones });
+}
+
+// Button Challenge: solo accuracy game. Two rival guards are pre-placed
+// in front of the house; six Amber stones score by resting distance to
+// the button (25/15/8/4, guard 1). Ice is drawn like a normal end.
+function startChallenge() {
+  newMatch({ mode: 'challenge', ends: 1, stones: CHALLENGE_STONES });
+  // Pre-placed guards the draws must thread, freeze onto, or peel.
+  for (const [x, y, rotation] of [[21.5, -0.85, 0.7], [22.35, 1.35, 2.2]]) {
+    const guard = makeStone('aurora', x, y);
+    guard.rotation = rotation;
+    game.stones.push(guard);
+  }
+  game.thrown.aurora = CHALLENGE_STONES; // no rival turns; pips read spent
+  const best = game.challengeBest;
+  game.feedback = `Button Challenge — six stones, score by distance to the button.` +
+    (best ? ` Your best is ${best} pts.` : ' Bronze starts at 25 pts.');
+  game.hint = 'Draw around the guards: button 25 · four-foot 15 · eight-foot 8 · house 4.';
+  game.shotCall = 'Thread the guards and sit on the button.';
 }
 
 // ---------------------------------------------------------- ladder menu
@@ -179,7 +206,13 @@ function beginTurn() {
     game.phase = 'aim';
     game.aimAngle = Math.atan2(-game.spin * 0.55, SHEET.houseX - SHEET.releaseX);
     game.hint = 'Mouse aims · A/D sets curl · hold mouse or Space, release to throw.';
-    game.shotCall = shotCallForPlayer(game);
+    game.shotCall = game.mode === 'challenge'
+      ? `Challenge stone ${game.thrown.amber + 1}/${game.stonesPerEnd} · ` +
+        `${challengePoints(game)} pts on the ice` +
+        (nextTier(challengePoints(game))
+          ? ` · ${nextTier(challengePoints(game)).name} at ${nextTier(challengePoints(game)).min}`
+          : ' · Aurora pace!')
+      : shotCallForPlayer(game);
   } else {
     game.phase = 'ai-aim';
     game.aiPlan = planAiShot(game);
@@ -305,6 +338,15 @@ function finishShot() {
     const isShot = houseStones(game)[0] === stone;
     if (tookOut) game.crowd = Math.min(1, game.crowd + 0.75);
     else if (isShot) game.crowd = Math.min(1, game.crowd + 0.45);
+    if (tookOut || isShot) {
+      game.celebrate = Math.min(1, game.celebrate + (tookOut ? 0.55 : 0.4));
+    }
+    if (game.mode === 'challenge') {
+      const pts = challengePoints(game);
+      const tier = challengeTier(pts);
+      game.feedback += ` Challenge tally: ${pts} pts` +
+        (tier ? ` (${tier.name} pace).` : '.');
+    }
     if (game.shotPath.length > 4) {
       game.ghost = {
         points: game.shotPath,
@@ -323,9 +365,33 @@ function finishShot() {
 }
 
 function finishEnd() {
+  if (game.mode === 'challenge') {
+    const pts = challengePoints(game);
+    const tier = challengeTier(pts);
+    const { best, isRecord } = recordChallengeBest(pts);
+    game.challengeBest = best;
+    game.highlightScoring = true;
+    game.celebrate = 1;
+    game.crowd = 1;
+    game.phase = 'banner';
+    game.bannerTimer = 4.2;
+    game.banner = {
+      title: tier ? `${tier.name} — ${pts} points` : `${pts} points`,
+      sub: (isRecord ? 'New personal best! ' : `Best ${best} pts · `) +
+        'R run it again · L ladder',
+    };
+    game.feedback = tier
+      ? `Button Challenge complete: ${pts} pts, ${tier.name} medal.`
+      : `Button Challenge complete: ${pts} pts — Bronze starts at 25.`;
+    game.hint = 'Counting stones are ringed. R for another run.';
+    game.shotCall = 'Final challenge tally is on the scorebug.';
+    audio.chime(tier ? 3 : 1);
+    return;
+  }
   const result = applyEndScore(game);
   game.crowd = Math.max(game.crowd,
     result.points >= 2 ? 1 : result.points === 1 ? 0.65 : 0.25);
+  if (result.points >= 1) game.celebrate = 1;
   game.highlightScoring = true;
   game.phase = 'banner';
   game.bannerTimer = 3.8;
@@ -347,6 +413,11 @@ function finishEnd() {
 }
 
 function advanceAfterBanner() {
+  if (game.mode === 'challenge') {
+    // Keep the medal banner up as the final screen until R or L.
+    game.phase = 'over';
+    return;
+  }
   game.banner = null;
   const winner = matchWinner(game);
   const regulationDone = game.end >= game.endsTotal;
@@ -495,6 +566,8 @@ function tick(dt) {
   updateFx(game, dt);
   game.shake = Math.max(0, game.shake - dt * 5.5);
   game.crowd = Math.max(0, game.crowd - dt * 0.22);
+  game.celebrate = Math.max(0, (game.celebrate || 0) - dt * 0.28);
+  audio.setCrowd(game.crowd);
   // Replay ghost runs at 1.6x, holds at rest, then clears for the throw.
   if (game.ghost && game.phase !== 'sliding') {
     game.ghost.t += dt * 1.6;
@@ -613,6 +686,14 @@ attachInput(canvas, {
     audio.ensureStarted();
     const playerAiming = game.phase === 'aim' || game.phase === 'charging';
     if (key === 'm') toggleMute();
+    else if (key === 'b') { hideHelp(); startChallenge(); }
+    else if (key === '+' || key === '=') {
+      const level = audio.adjustVolume(0.1);
+      game.feedback = `Volume ${Math.round(level * 100)}%.`;
+    } else if (key === '-' || key === '_') {
+      const level = audio.adjustVolume(-0.1);
+      game.feedback = `Volume ${Math.round(level * 100)}%.`;
+    }
     else if (key === 'c') {
       game.houseCam = !game.houseCam;
       game.feedback = game.houseCam
@@ -675,6 +756,8 @@ document.getElementById('start-campaign-button')
   .addEventListener('click', () => { audio.ensureStarted(); startCampaignMatch(); });
 document.getElementById('quick-match-button')
   .addEventListener('click', () => { audio.ensureStarted(); startQuickMatch(); });
+document.getElementById('challenge-button')
+  .addEventListener('click', () => { audio.ensureStarted(); startChallenge(); });
 for (const button of document.querySelectorAll('[data-ends]')) {
   button.addEventListener('click', () => {
     selectedEnds = Number(button.dataset.ends);
@@ -713,7 +796,8 @@ document.getElementById('curl-right').addEventListener('click', () => nudgeCurl(
 function currentPrediction() {
   const aiming = game.phase === 'aim' || game.phase === 'charging' ||
     game.phase === 'ai-aim' ||
-    (game.phase === 'shot' && game.shotMode === 'aim');
+    (game.phase === 'shot' &&
+      (game.shotMode === 'aim' || game.shotMode === 'challenge'));
   if (!aiming || !game.activeStone) return null;
   const previewPower = game.power > 3 ? game.power : 52;
   const prediction = simulatePath({
@@ -764,6 +848,7 @@ function render() {
   // House cam in screen space: immune to drama zoom and impact shake.
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   if (game.phase !== 'menu') drawHouseCam(ctx, view, game);
+  if (game.phase !== 'menu') drawScorebug(ctx, view, game);
   updateHud(hud, game);
 }
 
@@ -791,7 +876,7 @@ function frame(now) {
 // ------------------------------------------------------------------ boot
 resize();
 const shotName = new URLSearchParams(window.location.search).get('shot');
-if (['cover', 'aim', 'sweep', 'house', 'campaign',
+if (['cover', 'aim', 'sweep', 'house', 'campaign', 'challenge',
      'impact-before', 'impact', 'impact-after'].includes(shotName)) {
   applyScreenshotScene(game, shotName);
   if (shotName === 'campaign') {

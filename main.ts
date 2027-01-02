@@ -1,4 +1,7 @@
 // Aurora Sheet Curling — make.fun entry hand-in program (Node 22, standard library only).
+// The game: campaign ladder of six rival skips, changing ice every end,
+// broadcast house cam + scorebug, glowing shot tracer with ghost rest,
+// solo Button Challenge accuracy mode, replay ghost, arena crowd.
 //
 // The game itself is the static site under game/ (open game/index.html in a desktop
 // browser; it plays offline with keyboard and mouse). This program is what the grader

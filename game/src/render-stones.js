@@ -10,6 +10,21 @@ function drawStone(ctx, view, stone, game) {
   const r = SHEET.stoneRadius * view.scale;
   const team = TEAMS[stone.team];
 
+  // Planar reflection: a team-tinted sheen streak mirrored on the glossy
+  // ice below the granite, fading with distance — the stone reads as
+  // sitting on polished ice, not pasted over it.
+  ctx.save();
+  ctx.globalAlpha = 0.20 * stone.fade;
+  const refl = ctx.createLinearGradient(0, p.y + r * 0.55, 0, p.y + r * 2.5);
+  refl.addColorStop(0, team.handle);
+  refl.addColorStop(0.45, 'rgba(165, 243, 252, 0.55)');
+  refl.addColorStop(1, 'rgba(165, 243, 252, 0)');
+  ctx.fillStyle = refl;
+  ctx.beginPath();
+  ctx.ellipse(p.x, p.y + r * 1.45, r * 0.82, r * 1.05, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
   // Contact shadow / AO: a tight dark core where granite meets ice plus a
   // softer directional cast, so the stone sits ON the sheet.
   ctx.save();
@@ -140,48 +155,138 @@ function roundRectPath(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
-// Predicted curling path: fading dots plus a resting-point marker, or a
-// burst marker where the stone would first make contact.
-export function drawAimPrediction(ctx, view, prediction, team) {
-  if (!prediction) return;
-  const points = prediction.points;
-  points.forEach((point, i) => {
-    if (i === 0) return;
-    const p = worldToScreen(view, point.x, point.y);
-    const t = i / points.length;
-    ctx.fillStyle = `rgba(255, 255, 255, ${0.85 - t * 0.45})`;
+// Shot tracer: the predicted curling path as a broadcast tracer ribbon —
+// a wide soft glow, a bright core with energy flowing toward the house,
+// chevrons marking the curl, and a translucent ghost stone where the
+// delivery would rest, tagged with its distance to the button. Contact
+// predictions end in a burst marker on the target stone instead.
+export function drawAimPrediction(ctx, view, prediction, team, game) {
+  if (!prediction || prediction.points.length < 2) return;
+  const time = game ? game.time : 0;
+  const teamInfo = TEAMS[team];
+  const pts = prediction.points.map((pt) => worldToScreen(view, pt.x, pt.y));
+  const tracePath = () => {
     ctx.beginPath();
-    ctx.arc(p.x, p.y, 3.4 - t * 1.4, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = TEAMS[team].handle;
-    ctx.beginPath();
-    ctx.arc(p.x, p.y, 1.7 - t * 0.6, 0, Math.PI * 2);
-    ctx.fill();
-  });
+    pts.forEach((p, i) => {
+      if (i === 0) ctx.moveTo(p.x, p.y);
+      else ctx.lineTo(p.x, p.y);
+    });
+  };
 
-  const rest = worldToScreen(view, prediction.restX, prediction.restY);
   ctx.save();
-  if (prediction.hitStone) {
-    ctx.strokeStyle = '#fbbf24';
-    ctx.lineWidth = 2.6;
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * Math.PI * 2;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  // Outer glow, then team-colour body, then a white-hot core.
+  ctx.globalCompositeOperation = 'lighter';
+  tracePath();
+  ctx.strokeStyle = teamInfo.glow;
+  ctx.lineWidth = 11;
+  ctx.globalAlpha = 0.35;
+  ctx.stroke();
+  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = 'source-over';
+  tracePath();
+  ctx.strokeStyle = teamInfo.handle;
+  ctx.lineWidth = 4.6;
+  ctx.globalAlpha = 0.88;
+  ctx.stroke();
+  tracePath();
+  ctx.strokeStyle = 'rgba(255,255,255,0.92)';
+  ctx.lineWidth = 1.8;
+  ctx.globalAlpha = 1;
+  ctx.stroke();
+  // Energy flow: bright dashes streaming toward the resting point.
+  tracePath();
+  ctx.strokeStyle = 'rgba(255,255,255,0.95)';
+  ctx.lineWidth = 3.4;
+  ctx.setLineDash([2, 15]);
+  ctx.lineDashOffset = -(time * 64) % 17;
+  ctx.stroke();
+  ctx.setLineDash([]);
+  // Curl chevrons along the line, angled with the local direction.
+  ctx.strokeStyle = 'rgba(4, 47, 66, 0.75)';
+  ctx.lineWidth = 2;
+  for (let i = 6; i < pts.length - 2; i += 7) {
+    const a = Math.atan2(pts[i + 1].y - pts[i - 1].y, pts[i + 1].x - pts[i - 1].x);
+    const p = pts[i];
+    for (const side of [-0.62, 0.62]) {
       ctx.beginPath();
-      ctx.moveTo(rest.x + Math.cos(a) * 7, rest.y + Math.sin(a) * 7);
-      ctx.lineTo(rest.x + Math.cos(a) * 13, rest.y + Math.sin(a) * 13);
+      ctx.moveTo(p.x - Math.cos(a + side) * 6.5, p.y - Math.sin(a + side) * 6.5);
+      ctx.lineTo(p.x, p.y);
       ctx.stroke();
     }
-  } else {
-    ctx.strokeStyle = 'rgba(255,255,255,0.9)';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(rest.x, rest.y, SHEET.stoneRadius * view.scale, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(rest.x - 6, rest.y); ctx.lineTo(rest.x + 6, rest.y);
-    ctx.moveTo(rest.x, rest.y - 6); ctx.lineTo(rest.x, rest.y + 6);
-    ctx.stroke();
   }
+  ctx.restore();
+
+  const rest = worldToScreen(view, prediction.restX, prediction.restY);
+  const r = SHEET.stoneRadius * view.scale;
+  ctx.save();
+  if (prediction.hitStone) {
+    // Contact burst on the target, pulsing so the call reads at a glance.
+    const pulse = 1 + Math.sin(time * 6) * 0.14;
+    ctx.strokeStyle = '#f59e0b';
+    ctx.lineWidth = 3;
+    ctx.lineCap = 'round';
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2 + time * 0.8;
+      ctx.beginPath();
+      ctx.moveTo(rest.x + Math.cos(a) * r * 0.75 * pulse,
+        rest.y + Math.sin(a) * r * 0.75 * pulse);
+      ctx.lineTo(rest.x + Math.cos(a) * r * 1.3 * pulse,
+        rest.y + Math.sin(a) * r * 1.3 * pulse);
+      ctx.stroke();
+    }
+    drawTracerChip(ctx, rest.x, rest.y - r - 16, 'CONTACT');
+  } else {
+    // Ghost stone at the predicted rest: granite disc, team band, handle
+    // bar, and a breathing ring — where this weight and line would stop.
+    const pulse = 1 + Math.sin(time * 4.2) * 0.07;
+    ctx.strokeStyle = teamInfo.handle;
+    ctx.lineWidth = 2.4;
+    ctx.globalAlpha = 0.85;
+    ctx.beginPath();
+    ctx.arc(rest.x, rest.y, r * 1.32 * pulse, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.globalAlpha = 0.42;
+    ctx.fillStyle = '#e8f4f8';
+    ctx.beginPath();
+    ctx.arc(rest.x, rest.y, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 0.8;
+    ctx.strokeStyle = teamInfo.handle;
+    ctx.lineWidth = r * 0.3;
+    ctx.beginPath();
+    ctx.arc(rest.x, rest.y, r * 0.72, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = teamInfo.handle;
+    roundRectPath(ctx, rest.x - r * 0.55, rest.y - r * 0.16, r * 1.1, r * 0.32, r * 0.16);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    const dist = Math.hypot(prediction.restX - SHEET.houseX,
+      prediction.restY - SHEET.houseY);
+    const label = dist <= SHEET.houseRadius + SHEET.stoneRadius
+      ? `${dist.toFixed(2)} m to button`
+      : prediction.restX < SHEET.guardZoneX ? 'short — hogged'
+        : prediction.restX > SHEET.backLineX ? 'through the house'
+          : 'guard weight';
+    drawTracerChip(ctx, rest.x, rest.y - r - 16, label);
+  }
+  ctx.restore();
+}
+
+function drawTracerChip(ctx, cx, cy, label) {
+  ctx.save();
+  ctx.font = '800 11.5px "Segoe UI", Arial, sans-serif';
+  const w = ctx.measureText(label).width + 16;
+  ctx.fillStyle = 'rgba(4, 24, 38, 0.9)';
+  roundRectPath(ctx, cx - w / 2, cy - 10, w, 20, 10);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(252, 211, 77, 0.7)';
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+  ctx.fillStyle = '#fef3c7';
+  ctx.textAlign = 'center';
+  ctx.fillText(label, cx, cy + 4);
   ctx.restore();
 }
 
@@ -532,9 +637,11 @@ function drawMeasurement(ctx, view, game) {
   ctx.save();
   ctx.font = `800 ${Math.max(10, view.scale * 0.38)}px "Segoe UI", Arial, sans-serif`;
   ctx.textAlign = 'center';
+  let labelled = 0;
   for (const entry of ranked) {
     if (entry.stone.team !== scoringTeam) break;
     if (entry.dist > SHEET.houseRadius + SHEET.stoneRadius) break;
+    labelled += 1;
     const p = worldToScreen(view, entry.stone.x, entry.stone.y);
     ctx.strokeStyle = '#b45309';
     ctx.lineWidth = 2;
@@ -544,9 +651,10 @@ function drawMeasurement(ctx, view, game) {
     ctx.lineTo(p.x, p.y);
     ctx.stroke();
     ctx.setLineDash([]);
+    if (labelled > 4) continue; // line only beyond four labels
     const label = `${entry.dist.toFixed(2)} m`;
     const lx = (centre.x + p.x) / 2;
-    const ly = (centre.y + p.y) / 2 - 8;
+    const ly = (centre.y + p.y) / 2 - 8 - (labelled % 2) * 14;
     const w = ctx.measureText(label).width + 12;
     ctx.fillStyle = 'rgba(4, 24, 38, 0.88)';
     roundRectPath(ctx, lx - w / 2, ly - 13, w, 19, 6);
@@ -557,17 +665,96 @@ function drawMeasurement(ctx, view, game) {
   ctx.restore();
 }
 
+// Motion ribbon behind a fast sliding stone: fading ghost discs sampled
+// from the delivery path (per-object motion blur), plus a spray fan off
+// the running band. Sells weight — a takeout streaks, a draw glides.
+function drawSpeedRibbon(ctx, view, game) {
+  const stone = game.activeStone;
+  if (!stone || !stone.inPlay || game.phase !== 'sliding') return;
+  const speed = Math.hypot(stone.vx, stone.vy);
+  if (speed < 2.4 || !game.shotPath || game.shotPath.length < 3) return;
+  const team = TEAMS[stone.team];
+  const r = SHEET.stoneRadius * view.scale;
+  const recent = game.shotPath.slice(-14);
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  recent.forEach((point, i) => {
+    const t = (i + 1) / recent.length;
+    const p = worldToScreen(view, point.x, point.y);
+    ctx.globalAlpha = 0.16 * t * Math.min(1, speed / 6);
+    ctx.fillStyle = team.handle;
+    ctx.beginPath();
+    ctx.ellipse(p.x, p.y, r * (0.55 + t * 0.4), r * 0.62, 0, 0, Math.PI * 2);
+    ctx.fill();
+  });
+  ctx.restore();
+}
+
+// End-of-end celebration: aurora rays burst from the house and ice
+// crystals drift down over the counting stones while the banner shows.
+// Deterministic in game.time so screenshot scenes can freeze it.
+function drawCelebration(ctx, view, game) {
+  const level = game.celebrate || 0;
+  if (level <= 0.02) return;
+  const centre = worldToScreen(view, SHEET.houseX, SHEET.houseY);
+  const baseR = SHEET.houseRadius * view.scale;
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  // Rotating aurora rays.
+  for (let i = 0; i < 14; i++) {
+    const a = (i / 14) * Math.PI * 2 + game.time * 0.35;
+    const len = baseR * (1.25 + 0.35 * Math.sin(game.time * 2.4 + i * 1.7));
+    const grad = ctx.createLinearGradient(
+      centre.x, centre.y,
+      centre.x + Math.cos(a) * len, centre.y + Math.sin(a) * len);
+    const color = i % 2 ? '94, 234, 212' : '252, 211, 77';
+    grad.addColorStop(0, `rgba(${color}, ${0.5 * level})`);
+    grad.addColorStop(1, `rgba(${color}, 0)`);
+    ctx.strokeStyle = grad;
+    ctx.lineWidth = 7;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(centre.x + Math.cos(a) * baseR * 0.35,
+      centre.y + Math.sin(a) * baseR * 0.35);
+    ctx.lineTo(centre.x + Math.cos(a) * len, centre.y + Math.sin(a) * len);
+    ctx.stroke();
+  }
+  // Falling ice-crystal confetti over the house end.
+  const rng = mulberry32(20270102);
+  for (let i = 0; i < 130; i++) {
+    const seedX = rng();
+    const seedY = rng();
+    const speed = 0.05 + rng() * 0.07;
+    const fall = (seedY + game.time * speed) % 1;
+    const x = centre.x + (seedX - 0.5) * baseR * 3.4 +
+      Math.sin(game.time * 1.6 + i * 2.3) * 7;
+    const y = centre.y - baseR * 1.9 + fall * baseR * 3.8;
+    const twinkle = 0.4 + 0.6 * Math.abs(Math.sin(game.time * 3 + i * 1.9));
+    ctx.globalAlpha = level * twinkle;
+    ctx.fillStyle = i % 3 === 0 ? '#fcd34d' : i % 3 === 1 ? '#5eead4' : '#e0fbff';
+    const size = 2.2 + (i % 4) * 1.1;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(game.time * (1 + (i % 5) * 0.4) + i);
+    ctx.fillRect(-size, -size * 0.32, size * 2, size * 0.64);
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
 export function renderStones(ctx, view, game, prediction) {
   drawFxUnder(ctx, view, game);
   drawGhost(ctx, view, game);
   if (prediction && game.activeStone) {
-    drawAimPrediction(ctx, view, prediction, game.activeStone.team);
+    drawAimPrediction(ctx, view, prediction, game.activeStone.team, game);
   }
+  drawSpeedRibbon(ctx, view, game);
   const sorted = [...game.stones]
     .filter((s) => s.inPlay || s.fade > 0)
     .sort((a, b) => a.y - b.y);
   for (const stone of sorted) drawStone(ctx, view, stone, game);
   drawMeasurement(ctx, view, game);
+  drawCelebration(ctx, view, game);
   drawBrush(ctx, view, game);
   drawFxOver(ctx, view, game);
   drawParticles(ctx, view, game);

@@ -118,6 +118,7 @@ export function applyScreenshotScene(game, name) {
     sprayBurst(game, 15.5, 0.8);
     replayGhost(game, 'aurora', 4.5, 24.9, 1.9, -0.85);
     game.crowd = 0.85;
+    game.celebrate = 0.9;
     game.shotType = 'DRAW';
     game.feedback = 'Sweep through the frost — Amber draws for two vs Solveig.';
     game.hint = 'Hold mouse or Space while a stone slides to sweep.';
@@ -145,7 +146,7 @@ export function applyScreenshotScene(game, name) {
     game.activeStone = stone;
     game.aimAngle = Math.atan2(0.9, SHEET.houseX - SHEET.releaseX);
     game.spin = -0.6;
-    game.power = 47;
+    game.power = 53;
     game.history = [
       'E5 Kaito — Takeout', 'E5 Amber — Guard', 'E5 Kaito — Draw in',
       'E5 Amber — Draw in', 'E5 Kaito — Guard',
@@ -205,6 +206,39 @@ export function applyScreenshotScene(game, name) {
     game.feedback = 'Last stone of end 8 sliding for two — hold the line!';
     game.hint = 'Slow motion at the house. Hold to sweep.';
     game.shotCall = 'Amber needs this inside Solveig\u2019s best to score two and take the rung.';
+  } else if (name === 'challenge') {
+    // Button Challenge mid-run: guards up, three scoring stones down,
+    // fourth stone on the tracer, challenge scorebug live.
+    game.mode = 'challenge';
+    game.rival = null;
+    game.endsTotal = 1;
+    game.stonesPerEnd = 6;
+    game.end = 1;
+    game.scores = { amber: [], aurora: [] };
+    game.thrown = { amber: 3, aurora: 6 };
+    game.challengeBest = 58;
+    game.iceCondition = iceConditionById('aurora-run');
+    game.ice = buildIceEnv(DIFFICULTIES.club, game.iceCondition, game.iceSeed, game.end);
+    place(game, 'aurora', 21.5, -0.85, 0.7);         // pre-placed guard
+    place(game, 'aurora', 22.35, 1.35, 2.2);         // pre-placed guard
+    place(game, 'amber', SHEET.houseX + 0.25, 0.28, 1.4);  // 25 pts
+    place(game, 'amber', SHEET.houseX + 0.95, -0.85, 2.6); // 8 pts
+    place(game, 'amber', SHEET.houseX - 0.9, 1.35, 0.3);   // 8 pts
+    sweptTrail(game, 9.5, 24.9, -0.4, 0.55);
+    const stone = place(game, 'amber', SHEET.releaseX, 0, 0.4);
+    game.activeStone = stone;
+    game.aimAngle = Math.atan2(0.05, SHEET.houseX - SHEET.releaseX);
+    game.spin = 0.45;
+    game.power = 48;
+    game.crowd = 0.55;
+    game.celebrate = 0.35;
+    game.shotType = 'DRAW';
+    game.history = [
+      'Challenge — Draw in', 'Challenge — Draw in', 'Challenge — Draw in',
+    ];
+    game.feedback = 'Button Challenge — 41 pts on the ice, Silver pace. Gold at 60.';
+    game.hint = 'Stone 4 of 6 · button 25 · four-foot 15 · eight-foot 8.';
+    game.shotCall = 'Challenge stone 4/6 · 41 pts · Gold at 60';
   } else if (name.startsWith('impact')) {
     game.thrown = { amber: 4, aurora: 4 };
     place(game, 'aurora', 24.9, 0.35, 1.2);

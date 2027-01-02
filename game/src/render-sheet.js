@@ -39,10 +39,10 @@ function buildIceTexture() {
   const rng = mulberry32(20261229);
 
   const base = ctx.createLinearGradient(0, 0, w, 0);
-  base.addColorStop(0, '#cfe8ee');
-  base.addColorStop(0.45, '#e6f3f6');
-  base.addColorStop(0.8, '#d9edf2');
-  base.addColorStop(1, '#c8e2ec');
+  base.addColorStop(0, '#b9dcea');
+  base.addColorStop(0.45, '#e2f1f5');
+  base.addColorStop(0.8, '#cfe7f0');
+  base.addColorStop(1, '#b4d6e6');
   ctx.fillStyle = base;
   ctx.fillRect(0, 0, w, h);
 
@@ -71,6 +71,30 @@ function buildIceTexture() {
     ctx.beginPath();
     ctx.arc(x, y, r, 0, Math.PI * 2);
     ctx.fill();
+  }
+
+  // Polished lanes: two long glossy bands where generations of stones
+  // have run, brighter and smoother than the pebbled ice around them
+  // (roughness variation baked into the texture).
+  for (const laneY of [0.36, 0.64]) {
+    const lane = ctx.createLinearGradient(0, h * (laneY - 0.13), 0, h * (laneY + 0.13));
+    lane.addColorStop(0, 'rgba(255,255,255,0)');
+    lane.addColorStop(0.5, 'rgba(255,255,255,0.20)');
+    lane.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = lane;
+    ctx.fillRect(0, h * (laneY - 0.13), w, h * 0.26);
+  }
+  // Long sheen streaks along the sheet, like light raking the surface.
+  for (let i = 0; i < 60; i++) {
+    const y = rng() * h;
+    const x = rng() * w * 0.7;
+    const len = 140 + rng() * 420;
+    const grad = ctx.createLinearGradient(x, 0, x + len, 0);
+    grad.addColorStop(0, 'rgba(255,255,255,0)');
+    grad.addColorStop(0.5, `rgba(255,255,255,${0.05 + rng() * 0.09})`);
+    grad.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(x, y, len, 1 + rng() * 2.4);
   }
 
   // Skate scratches and old stone tracks, mostly along the sheet.
@@ -212,6 +236,24 @@ function drawBackdrop(ctx, view, game) {
     const twinkle = 0.35 + 0.65 * Math.abs(Math.sin(time * 0.7 + i * 1.7));
     ctx.fillStyle = `rgba(220, 245, 255, ${0.5 * twinkle})`;
     ctx.fillRect(x, y, rng() < 0.12 ? 2 : 1.2, 1.2);
+  }
+
+  // Occasional shooting star over the top stand (deterministic cycle).
+  const starCycle = (time % 9) / 9;
+  if (starCycle < 0.09) {
+    const t = starCycle / 0.09;
+    const sx = width * (0.18 + t * 0.42);
+    const sy = height * (0.045 + t * 0.075);
+    const tail = ctx.createLinearGradient(sx - 74, sy - 26, sx, sy);
+    tail.addColorStop(0, 'rgba(224, 251, 255, 0)');
+    tail.addColorStop(1, `rgba(224, 251, 255, ${0.85 * Math.sin(t * Math.PI)})`);
+    ctx.strokeStyle = tail;
+    ctx.lineWidth = 2.2;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(sx - 74, sy - 26);
+    ctx.lineTo(sx, sy);
+    ctx.stroke();
   }
 
   drawAuroraRibbon(ctx, view, time, 0.10, '#2dd4bf', 0.30, 1.0);
@@ -426,6 +468,35 @@ function drawIceAndLines(ctx, view, game) {
   ctx.beginPath();
   ctx.arc(centre.x, centre.y, 0.09 * view.scale, 0, Math.PI * 2);
   ctx.fill();
+  // Ring shading: a soft top-left sheen and lower-right falloff so the
+  // painted house sits in the ice with depth, plus a button bloom.
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(centre.x, centre.y, SHEET.houseRadius * view.scale, 0, Math.PI * 2);
+  ctx.clip();
+  const ringSheen = ctx.createRadialGradient(
+    centre.x - SHEET.houseRadius * view.scale * 0.45,
+    centre.y - SHEET.houseRadius * view.scale * 0.5, 0,
+    centre.x, centre.y, SHEET.houseRadius * view.scale * 1.25);
+  ringSheen.addColorStop(0, 'rgba(255,255,255,0.20)');
+  ringSheen.addColorStop(0.55, 'rgba(255,255,255,0)');
+  ringSheen.addColorStop(1, 'rgba(4, 40, 60, 0.20)');
+  ctx.fillStyle = ringSheen;
+  ctx.fillRect(centre.x - SHEET.houseRadius * view.scale,
+    centre.y - SHEET.houseRadius * view.scale,
+    SHEET.houseRadius * view.scale * 2, SHEET.houseRadius * view.scale * 2);
+  ctx.restore();
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  const bloom = ctx.createRadialGradient(centre.x, centre.y, 0,
+    centre.x, centre.y, 0.55 * view.scale);
+  bloom.addColorStop(0, 'rgba(255, 255, 255, 0.28)');
+  bloom.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = bloom;
+  ctx.beginPath();
+  ctx.arc(centre.x, centre.y, 0.55 * view.scale, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
 
   // Dynamic light over the house: a breathing aurora pool that swells
   // during last-stone drama, so the target always reads first.
@@ -498,6 +569,44 @@ function drawIceAndLines(ctx, view, game) {
     }
     ctx.closePath();
     ctx.fill();
+  }
+  ctx.restore();
+
+  // Aurora curtain reflections: vertical shimmering streaks mirrored on
+  // the ice, strongest toward the house end where the surface is most
+  // polished. Additive and faint — the painted lines stay readable.
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  const streakRng = mulberry32(555);
+  for (let i = 0; i < 46; i++) {
+    const fx = streakRng();
+    const x = tl.x + fx * (br.x - tl.x);
+    const sway = Math.sin(game.time * 0.9 + i * 1.37) * 9;
+    const alpha = (0.045 + streakRng() * 0.10) * (0.35 + fx * 0.85);
+    const grad = ctx.createLinearGradient(0, tl.y, 0, br.y);
+    const color = i % 3 === 0 ? '129, 140, 248' : '45, 212, 191';
+    grad.addColorStop(0, `rgba(${color}, 0)`);
+    grad.addColorStop(0.3, `rgba(${color}, ${alpha})`);
+    grad.addColorStop(0.72, `rgba(${color}, ${alpha * 0.55})`);
+    grad.addColorStop(1, `rgba(${color}, 0)`);
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.moveTo(x + sway, tl.y + 4);
+    ctx.lineTo(x + 7 + sway * 0.4, tl.y + 4);
+    ctx.lineTo(x + 16 - sway * 0.3, br.y - 4);
+    ctx.lineTo(x + 2 - sway * 0.3, br.y - 4);
+    ctx.closePath();
+    ctx.fill();
+  }
+  // Warm floodlight pools raking across the ice from both ends.
+  for (const fx of [0.10, 0.90]) {
+    const cx = tl.x + (br.x - tl.x) * fx;
+    const cy = (tl.y + br.y) / 2;
+    const pool = ctx.createRadialGradient(cx, cy, 0, cx, cy, (br.x - tl.x) * 0.30);
+    pool.addColorStop(0, 'rgba(255, 214, 150, 0.13)');
+    pool.addColorStop(1, 'rgba(255, 214, 150, 0)');
+    ctx.fillStyle = pool;
+    ctx.fillRect(tl.x, tl.y, br.x - tl.x, br.y - tl.y);
   }
   ctx.restore();
 
@@ -576,7 +685,7 @@ function drawCoverTitle(ctx, view) {
   ctx.shadowBlur = 0;
   ctx.fillStyle = '#a5e8e2';
   ctx.font = `600 ${Math.round(view.height * 0.028)}px "Segoe UI", Arial, sans-serif`;
-  ctx.fillText('campaign ladder · house cam · changing ice · replay ghost',
+  ctx.fillText('campaign ladder · shot tracer · house cam · button challenge',
     centreX, view.height * 0.165);
   ctx.restore();
 }
